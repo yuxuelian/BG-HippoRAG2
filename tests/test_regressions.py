@@ -160,6 +160,24 @@ class RegressionTest(unittest.TestCase):
         self.assertEqual(rag.get_fact_scores("dense-only").size, 0)
         self.assertEqual(len(rag.embedding_model.calls), 1)
 
+    def test_read_only_index_manifest_validation_never_creates_lock_or_rewrites(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            manifest_path = Path(temp_dir) / "index_manifest.json"
+            manifest = {"schema_version": 1, "component": "sealed"}
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            lock_path = Path(str(manifest_path) + ".lock")
+
+            validate_or_create_index_manifest(
+                str(manifest_path), manifest, (), read_only=True
+            )
+            self.assertFalse(lock_path.exists())
+            self.assertEqual(json.loads(manifest_path.read_text(encoding="utf-8")), manifest)
+
+            with self.assertRaisesRegex(StateConsistencyError, "Read-only index schema/config mismatch"):
+                validate_or_create_index_manifest(str(manifest_path), {"schema_version": 2}, (), read_only=True)
+            with self.assertRaisesRegex(StateConsistencyError, "manifest is missing"):
+                validate_or_create_index_manifest(str(Path(temp_dir) / "missing.json"), manifest, (), read_only=True)
+
     def test_base_config_preserves_original_positional_field_order(self):
         original_prefix = [
             "llm_name",

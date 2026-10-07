@@ -94,7 +94,7 @@ class CacheOpenAI(BaseLLM):
     """OpenAI LLM implementation."""
     @classmethod
     def from_experiment_config(cls, global_config: BaseConfig) -> "CacheOpenAI":
-        cache_dir = os.path.join(global_config.save_dir, "llm_cache")
+        cache_dir = global_config.llm_cache_dir or os.path.join(global_config.save_dir, "llm_cache")
         return cls(cache_dir=cache_dir, global_config=global_config, max_retries=global_config.max_retry_attempts)
 
     def __init__(self, cache_dir, global_config, cache_filename: str = None,
@@ -161,6 +161,8 @@ class CacheOpenAI(BaseLLM):
             generate_params["seed"] = self.global_config.seed
         if self.global_config.temperature is not None:
             generate_params["temperature"] = self.global_config.temperature
+        if self.global_config.llm_extra_body is not None:
+            generate_params["extra_body"] = dict(self.global_config.llm_extra_body)
         config_dict = {
             'llm_name': self.global_config.llm_name,
             'llm_base_url': self.global_config.llm_base_url,

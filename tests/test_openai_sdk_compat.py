@@ -4,6 +4,7 @@ import os
 import re
 import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.parse import parse_qs
@@ -87,6 +88,22 @@ class OpenAISDKCompatibilityTest(unittest.TestCase):
         http_client = SDK_HTTPX.Client(transport=SDK_HTTPX.MockTransport(handler))
         return OpenAI(api_key="offline-key", base_url=base_url, http_client=http_client, max_retries=0)
 
+    def test_runtime_llm_cache_dir_overrides_index_save_dir(self):
+        with tempfile.TemporaryDirectory() as save_dir, tempfile.TemporaryDirectory() as runtime_cache, patch.dict(os.environ, {"OPENAI_API_KEY": "offline-key"}):
+            config = BaseConfig(
+                save_dir=save_dir,
+                llm_cache_dir=runtime_cache,
+                llm_name="gpt-offline",
+                llm_base_url="https://offline.invalid/v1",
+            )
+            llm = CacheOpenAI.from_experiment_config(config)
+            try:
+                self.assertEqual(llm.cache_dir, runtime_cache)
+                self.assertTrue(llm.cache_file_name.startswith(runtime_cache))
+                self.assertFalse((Path(save_dir) / "llm_cache").exists())
+            finally:
+                llm.close()
+
     def test_chat_wrapper_uses_real_typed_sdk_response(self):
         requests = []
 
@@ -124,6 +141,33 @@ class OpenAISDKCompatibilityTest(unittest.TestCase):
         self.assertNotIn("seed", body)
         self.assertNotIn("temperature", body)
         self.assertNotIn("n", body)
+
+    def test_runtime_llm_extra_body_is_sent_to_openai_compatible_endpoint(self):
+        requests = []
+
+        def handler(request):
+            requests.append(request)
+            return SDK_HTTPX.Response(200, json=chat_payload(), request=request)
+
+        with tempfile.TemporaryDirectory() as save_dir, patch.dict(os.environ, {"OPENAI_API_KEY": "offline-key"}):
+            config = BaseConfig(
+                save_dir=save_dir,
+                llm_name="gpt-offline",
+                llm_base_url="https://offline.invalid/v1",
+                max_retry_attempts=0,
+                llm_extra_body={"enable_thinking": False, "chat_template_kwargs": {"enable_thinking": False}},
+            )
+            llm = CacheOpenAI(save_dir, config, high_throughput=False, max_retries=0)
+            llm.openai_client.close()
+            llm.openai_client = self.make_openai_client(handler)
+            try:
+                llm.infer([{"role": "user", "content": "hello"}])
+            finally:
+                llm.close()
+
+        body = json.loads(requests[0].content)
+        self.assertEqual(body["enable_thinking"], False)
+        self.assertEqual(body["chat_template_kwargs"], {"enable_thinking": False})
 
     def test_chat_wrapper_rejects_unaccounted_response_without_caching(self):
         request_count = 0

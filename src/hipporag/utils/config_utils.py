@@ -202,7 +202,27 @@ class BaseConfig:
     )
     qa_top_k: int = field(
         default=5,
-        metadata={"help": "Feeding top k documents to the QA model for reading."}
+        metadata={"help": "Number of final graph/dense-ranked documents to feed to the QA model."}
+    )
+    qa_dense_top_k: int = field(
+        default=5,
+        metadata={"help": "Number of reranked dense-retrieval documents to merge into the QA context."}
+    )
+    qa_dense_candidate_top_k: int = field(
+        default=20,
+        metadata={"help": "Number of top dense-retrieval candidates sent to the passage reranker."}
+    )
+    reranker_base_url: Optional[str] = field(
+        default=None,
+        metadata={"help": "OpenAI-compatible reranker endpoint, e.g. http://127.0.0.1:12002/v1."}
+    )
+    reranker_model_name: Optional[str] = field(
+        default=None,
+        metadata={"help": "Reranker model name used by the passage reranker endpoint."}
+    )
+    reranker_api_key_env: Optional[str] = field(
+        default=None,
+        metadata={"help": "Environment variable for the reranker endpoint API key."}
     )
     
     # Save dir (highest level directory)
@@ -340,6 +360,21 @@ class BaseConfig:
         default=None,
         metadata={"help": "Name of the environment variable holding the OpenAI-compatible embedding API key. When unset, OPENAI_API_KEY is used."}
     )
+    # Runtime-only LLM cache location. It intentionally does not participate
+    # in index identity so sealed indexes can be queried without writing cache
+    # files into their shared read-only save_dir.
+    llm_cache_dir: Optional[str] = field(
+        default=None,
+        metadata={"help": "Optional runtime directory for LLM response cache files; defaults to save_dir/llm_cache."}
+    )
+    read_only_index: bool = field(
+        default=False,
+        metadata={"help": "Open an existing sealed index read-only. Manifest validation never creates locks or writes files in this mode."}
+    )
+    llm_extra_body: Optional[dict] = field(
+        default=None,
+        metadata={"help": "Optional OpenAI-compatible extra_body applied to runtime LLM requests; runtime-only and excluded from index identity."}
+    )
     
     
     def __post_init__(self):
@@ -358,6 +393,8 @@ class BaseConfig:
             raise ValueError("max_retry_attempts cannot be negative.")
         if self.temperature is not None and not 0 <= self.temperature <= 2:
             raise ValueError("temperature must be between 0 and 2 when set.")
+        if self.llm_extra_body is not None and not isinstance(self.llm_extra_body, dict):
+            raise ValueError("llm_extra_body must be a dictionary when set.")
         if (self.azure_api_version or self.azure_chat_deployment) and not self.azure_endpoint:
             raise ValueError("azure_endpoint is required when Azure chat settings are configured.")
         if (self.azure_embedding_api_version or self.azure_embedding_deployment) and not self.azure_embedding_endpoint:
@@ -372,14 +409,23 @@ class BaseConfig:
             raise ValueError("embedding_batch_size must be at least 1.")
         if self.embedding_request_timeout <= 0:
             raise ValueError("embedding_request_timeout must be greater than 0.")
+        if self.reranker_base_url is not None and not isinstance(self.reranker_base_url, str):
+            raise ValueError("reranker_base_url must be a string when set.")
+        if self.reranker_base_url and not self.reranker_model_name:
+            raise ValueError("reranker_model_name is required when reranker_base_url is set.")
         if self.linking_top_k < 0:
             raise ValueError("linking_top_k cannot be negative; use 0 to disable graph fact linking.")
         if self.synonymy_edge_topk < 1 or self.synonymy_edge_query_batch_size < 1 or self.synonymy_edge_key_batch_size < 1:
             raise ValueError("Synonym KNN top-k and batch sizes must be at least 1.")
         if not -1 <= self.synonymy_edge_sim_threshold <= 1:
             raise ValueError("synonymy_edge_sim_threshold must be between -1 and 1.")
-        if self.retrieval_top_k < 1 or self.qa_top_k < 1:
-            raise ValueError("retrieval_top_k and qa_top_k must be at least 1.")
+        if (self.retrieval_top_k < 1 or self.qa_top_k < 1 or self.qa_dense_top_k < 0
+                or self.qa_dense_candidate_top_k < 1
+                or self.qa_dense_top_k > self.qa_dense_candidate_top_k):
+            raise ValueError(
+                "retrieval_top_k and qa_top_k must be at least 1; qa_dense_top_k must be non-negative "
+                "and no greater than qa_dense_candidate_top_k; qa_dense_candidate_top_k must be positive."
+            )
         if self.max_qa_steps < 1:
             raise ValueError("max_qa_steps must be at least 1.")
         if self.passage_node_weight < 0:

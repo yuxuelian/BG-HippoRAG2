@@ -2,6 +2,7 @@ import ast
 import json
 import os
 import logging
+import threading
 from dataclasses import asdict
 from typing import Union, Optional, List, Set, Dict, Any, Tuple
 import numpy as np
@@ -23,6 +24,7 @@ from .evaluation.qa_eval import QAExactMatch, QAF1Score
 from .prompts.linking import get_query_instruction
 from .prompts.prompt_template_manager import PromptTemplateManager
 from .rerank import DSPyFilter
+from .passage_rerank import PassageReranker
 from .utils.misc_utils import (
     Chunk,
     NerRawOutput,
@@ -292,7 +294,12 @@ class HippoRAG:
         self.openie_results_path = os.path.join(self.global_config.save_dir,f'openie_results_ner_{self.global_config.llm_name.replace("/", "_")}.json')
         self.openie_state_path = os.path.join(self.working_dir, "openie_state.json")
         self.chunk_metadata_path = os.path.join(self.working_dir, "chunk_metadata.json")
-        if self.global_config.openie_mode != 'offline':
+        # A sealed read-only index may be queried with a different runtime
+        # generation model. Its graph/embedding artifacts are already built;
+        # OpenIE provenance is relevant to index construction, not to read-only
+        # retrieval. Do not reject remote-model inference because it differs
+        # from the model that originally produced the shared index.
+        if self.global_config.openie_mode != 'offline' and not self.global_config.read_only_index:
             try:
                 self._validate_or_create_index_manifest()
             except Exception:
@@ -302,10 +309,12 @@ class HippoRAG:
         self.prompt_template_manager = PromptTemplateManager(role_mapping={"system": "system", "user": "user", "assistant": "assistant"})
 
         self.rerank_filter = None if self.global_config.openie_mode == 'offline' else self._construct_or_cleanup(lambda: DSPyFilter(self))
+        self.passage_reranker = PassageReranker(self.global_config)
 
         self.ready_to_retrieve = False
 
         self.ppr_time = 0
+        self._ppr_lock = threading.RLock()
         self.rerank_time = 0
         self.all_retrieval_time = 0
 
@@ -342,6 +351,7 @@ class HippoRAG:
                 path for path in (getattr(self, "_graph_pickle_filename", None), getattr(self, "chunk_metadata_path", None)) if path
             ),
             allow_empty_rewrite=self.global_config.force_openie_from_scratch,
+            read_only=self.global_config.read_only_index,
         )
 
     def _openie_state_identity(self) -> Dict[str, Any]:
@@ -1114,6 +1124,32 @@ class HippoRAG:
         else:
             return queries_solutions, all_response_message, all_metadata
 
+    def _get_qa_passages(self, query_solution: QuerySolution) -> List[str]:
+        """Return deduplicated graph-top-k + reranked dense-top-k context."""
+        final_passages = list(query_solution.docs[:self.global_config.qa_top_k])
+        if self.global_config.qa_dense_top_k == 0:
+            return final_passages
+
+        dense_doc_ids, _ = self.dense_passage_retrieval(query_solution.question)
+        dense_passages = [
+            self.chunk_embedding_store.get_row(self.passage_node_keys[idx])["content"]
+            for idx in dense_doc_ids[:self.global_config.qa_dense_candidate_top_k]
+        ]
+        reranked_indices = self.passage_reranker.rerank(
+            query_solution.question,
+            dense_passages,
+            self.global_config.qa_dense_top_k,
+        )
+        reranked_dense_passages = [dense_passages[idx] for idx in reranked_indices]
+
+        merged = []
+        seen = set()
+        for passage in final_passages + reranked_dense_passages:
+            if passage not in seen:
+                seen.add(passage)
+                merged.append(passage)
+        return merged
+
     def qa(self, queries: List[QuerySolution]) -> Tuple[List[QuerySolution], List[str], List[Dict]]:
         """
         Executes question-answering (QA) inference using a provided set of query solutions and a language model.
@@ -1137,8 +1173,10 @@ class HippoRAG:
 
         for query_solution in tqdm(queries, desc="Collecting QA prompts"):
 
-            # obtain the retrieved docs
-            retrieved_passages = query_solution.docs[:self.global_config.qa_top_k]
+            # Keep the final graph/PPR top-k and merge it with an independently
+            # ranked dense top-k.  Exact passage duplicates are removed while
+            # preserving the graph result order first.
+            retrieved_passages = self._get_qa_passages(query_solution)
 
             prompt_user = ''
             for passage in retrieved_passages:
@@ -2010,7 +2048,8 @@ class HippoRAG:
                                         query_fact_scores: np.ndarray,
                                         top_k_facts: List[Tuple],
                                         top_k_fact_indices: List[str],
-                                        passage_node_weight: float = 0.05) -> Tuple[np.ndarray, np.ndarray]:
+                                        passage_node_weight: float = 0.05,
+                                        return_reset_prob: bool = False) -> Tuple[np.ndarray, np.ndarray] | Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """
         Computes document scores based on fact-based similarity and relevance using personalized
         PageRank (PPR) and dense retrieval models. This function combines the signal from the relevant
@@ -2028,11 +2067,16 @@ class HippoRAG:
             top_k_fact_indices (List[str]): Corresponding indices or identifiers for the top-ranked
                 facts in the query_fact_scores array.
             passage_node_weight (float): Default weight to scale passage scores in the graph.
+            return_reset_prob (bool): When true, additionally returns the exact
+                PPR reset vector used for the base graph ranking. This is an
+                opt-in diagnostic interface for query-time calibration; it does
+                not change the default retrieval return value.
 
         Returns:
-            Tuple[np.ndarray, np.ndarray]: A tuple containing two arrays:
-                - The first array corresponds to document IDs sorted based on their scores.
-                - The second array consists of the PPR scores associated with the sorted document IDs.
+            Tuple[np.ndarray, np.ndarray] or Tuple[np.ndarray, np.ndarray, np.ndarray]:
+                The sorted document IDs and associated PPR scores. When
+                ``return_reset_prob`` is true, the final item is a defensive
+                copy of the PPR reset vector.
         """
 
         #Assigning phrase weights based on selected facts from previous steps.
@@ -2118,10 +2162,15 @@ class HippoRAG:
         if len(ppr_sorted_doc_ids) != len(self.passage_node_idxs):
             raise StateConsistencyError(f"PPR returned {len(ppr_sorted_doc_ids)} documents for a corpus of {len(self.passage_node_idxs)}.")
 
+        if return_reset_prob:
+            return ppr_sorted_doc_ids, ppr_sorted_doc_scores, node_weights.copy()
         return ppr_sorted_doc_ids, ppr_sorted_doc_scores
 
 
-    def rerank_facts(self, query: str, query_fact_scores: np.ndarray) -> Tuple[List[int], List[Tuple], dict]:
+    def rerank_facts(self,
+                     query: str,
+                     query_fact_scores: np.ndarray,
+                     empty_rerank_policy: str = "dense_fallback") -> Tuple[List[int], List[Tuple], dict]:
         """
 
         Args:
@@ -2137,6 +2186,8 @@ class HippoRAG:
         """
         # load args
         link_top_k: int = self.global_config.linking_top_k
+        if empty_rerank_policy not in {"dense_fallback", "use_top_fact"}:
+            raise ValueError("empty_rerank_policy must be 'dense_fallback' or 'use_top_fact'.")
 
         if link_top_k <= 0:
             return [], [], {'facts_before_rerank': [], 'facts_after_rerank': []}
@@ -2165,18 +2216,46 @@ class HippoRAG:
                                                                                 candidate_facts,
                                                                                 candidate_fact_indices,
                                                                                 len_after_rerank=link_top_k)
-            
-            rerank_log = {'facts_before_rerank': candidate_facts, 'facts_after_rerank': top_k_facts}
+            rerank_status = reranker_dict.get('parse_status', 'unknown') if isinstance(reranker_dict, dict) else 'unknown'
+
+            fallback_applied = False
+            # A valid empty rerank is distinct from malformed output, inference
+            # failure, or an absent fact store. Only an explicit valid_empty
+            # response may use the opt-in diagnostic top-fact seed fallback.
+            if (not top_k_facts and candidate_facts and rerank_status == "valid_empty"
+                    and empty_rerank_policy == "use_top_fact"):
+                top_k_fact_indices = [candidate_fact_indices[0]]
+                top_k_facts = [candidate_facts[0]]
+                fallback_applied = True
+
+            rerank_log = {
+                'facts_before_rerank': candidate_facts,
+                'facts_after_rerank': top_k_facts,
+                'parse_status': rerank_status,
+                'empty_rerank_policy': empty_rerank_policy,
+                'empty_rerank_top_fact_fallback_applied': fallback_applied,
+            }
             
             return top_k_fact_indices, top_k_facts, rerank_log
             
         except Exception as e:
             logger.error(f"Error in rerank_facts: {str(e)}")
-            return [], [], {'facts_before_rerank': [], 'facts_after_rerank': [], 'error': str(e)}
+            # Keep connection/inference failures distinguishable from a valid
+            # empty model selection. Query-time diagnostics may audit this status, but
+            # it must never use it as a top-fact fallback.
+            return [], [], {
+                'facts_before_rerank': locals().get('candidate_facts', []),
+                'facts_after_rerank': [],
+                'parse_status': 'inference_error',
+                'empty_rerank_policy': empty_rerank_policy,
+                'empty_rerank_top_fact_fallback_applied': False,
+                'error': str(e),
+            }
     
     def run_ppr(self,
                 reset_prob: np.ndarray,
-                damping: float =0.5) -> Tuple[np.ndarray, np.ndarray]:
+                damping: float =0.5,
+                edge_weights: Optional[np.ndarray] = None) -> Tuple[np.ndarray, np.ndarray]:
         """
         Runs Personalized PageRank (PPR) on a graph and computes relevance scores for
         nodes corresponding to document passages. The method utilizes a damping
@@ -2190,6 +2269,10 @@ class HippoRAG:
                 within the array are replaced with zeros.
             damping (float): A scalar specifying the damping factor for the
                 computation. Defaults to 0.5 if not provided or set to `None`.
+            edge_weights (Optional[np.ndarray]): A temporary non-negative edge
+                weight vector aligned with the graph's current edge order. When
+                omitted, the graph's persistent ``weight`` attribute is used.
+                The supplied vector is never written back to the graph.
 
         Returns:
             Tuple[np.ndarray, np.ndarray]: A tuple containing two numpy arrays. The
@@ -2200,16 +2283,43 @@ class HippoRAG:
         """
 
         if damping is None: damping = 0.5 # for potential compatibility
+        reset_prob = np.asarray(reset_prob, dtype=np.float64)
+        if reset_prob.ndim != 1 or reset_prob.size != self.graph.vcount():
+            raise ValueError("reset_prob must be a one-dimensional vector aligned with graph vertices.")
         reset_prob = np.where(np.isnan(reset_prob) | (reset_prob < 0), 0, reset_prob)
-        pagerank_scores = self.graph.personalized_pagerank(
-            vertices=range(len(self.node_name_to_vertex_idx)),
-            damping=damping,
-            # HippoRAG propagates relevance over the undirected projection of its provenance graph.
-            directed=False,
-            weights='weight',
-            reset=reset_prob,
-            implementation='prpack'
-        )
+        if float(reset_prob.sum()) <= 0:
+            raise StateConsistencyError("PPR reset_prob must contain positive probability mass.")
+
+        weights = 'weight'
+        if edge_weights is not None:
+            edge_weights = np.asarray(edge_weights, dtype=np.float64)
+            if edge_weights.ndim != 1 or edge_weights.size != self.graph.ecount():
+                raise ValueError("edge_weights must be a one-dimensional vector aligned with graph edges.")
+            if not np.isfinite(edge_weights).all() or (edge_weights < 0).any():
+                raise ValueError("edge_weights must be finite and non-negative.")
+            # python-igraph accepts a named edge attribute or a Python sequence.
+            # Passing an ndarray is interpreted as an attribute key by some
+            # supported versions, so materialize the ephemeral vector here.
+            weights = edge_weights.tolist()
+
+        # python-igraph/prpack is not guaranteed to be re-entrant on one
+        # shared graph instance. Serialize only the native PPR call: query
+        # workers still overlap embedding, rerank and trace work without
+        # duplicating the sealed index or locking the whole query.
+        ppr_lock = getattr(self, "_ppr_lock", None)
+        if ppr_lock is None:
+            ppr_lock = threading.RLock()
+            self._ppr_lock = ppr_lock
+        with ppr_lock:
+            pagerank_scores = self.graph.personalized_pagerank(
+                vertices=range(len(self.node_name_to_vertex_idx)),
+                damping=damping,
+                # HippoRAG propagates relevance over the undirected projection of its provenance graph.
+                directed=False,
+                weights=weights,
+                reset=reset_prob,
+                implementation='prpack'
+            )
 
         doc_scores = np.array([pagerank_scores[idx] for idx in self.passage_node_idxs])
         sorted_doc_ids = np.argsort(doc_scores)[::-1]

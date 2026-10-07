@@ -7,7 +7,6 @@ from .bedrock_llm import BedrockLLM
 from .bedrock_mantle import BedrockMantleLLM
 from .gateway_llm import OpenAICompatibleGatewayLLM
 from .gateways import GATEWAYS, GatewaySpec, find_gateway
-from .transformers_llm import TransformersLLM
 
 
 logger = get_logger(__name__)
@@ -25,6 +24,10 @@ def _get_llm_class(config: BaseConfig):
         return BedrockLLM(config)
 
     if config.llm_name.startswith('Transformers/'):
+        # Local Transformers support is optional. Import it only for the
+        # explicitly selected provider so OpenAI-compatible retrieval paths do
+        # not require a working local CUDA/Torch installation at import time.
+        from .transformers_llm import TransformersLLM
         return TransformersLLM(config)
 
     return CacheOpenAI.from_experiment_config(config)

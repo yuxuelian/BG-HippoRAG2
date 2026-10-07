@@ -75,6 +75,9 @@ def parse_args():
     parser.add_argument("--force_index_from_scratch", default="false", help="Rebuild graph state while reusing compatible stored embeddings/OpenIE")
     parser.add_argument("--force_openie_from_scratch", default="false", help="Regenerate OpenIE only in a fresh/empty index directory")
     parser.add_argument("--openie_mode", choices=["online", "offline", "Transformers-offline"], default="online", help="OpenIE execution mode")
+    parser.add_argument("--qa_top_k", type=int, default=5, help="Number of final graph/dense-ranked passages for QA")
+    parser.add_argument("--qa_dense_top_k", type=int, default=5, help="Number of reranked dense passages to merge into QA context")
+    parser.add_argument("--qa_dense_candidate_top_k", type=int, default=20, help="Number of dense candidates sent to the passage reranker")
     parser.add_argument("--save_dir", default="outputs", help="Output directory prefix; custom values retain the legacy _<dataset> suffix")
     return parser.parse_args()
 
@@ -117,7 +120,9 @@ def main():
         rerank_dspy_file_path=str(PROJECT_ROOT / "src" / "hipporag" / "prompts" / "dspy_prompts" / "filter_llama3.3-70B-Instruct.json"),
         retrieval_top_k=200,
         linking_top_k=5,
-        qa_top_k=5,
+        qa_top_k=args.qa_top_k,
+        qa_dense_top_k=args.qa_dense_top_k,
+        qa_dense_candidate_top_k=args.qa_dense_candidate_top_k,
         embedding_batch_size=args.embedding_batch_size,
         openie_mode=args.openie_mode,
     )

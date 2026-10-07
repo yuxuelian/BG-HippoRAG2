@@ -63,8 +63,25 @@ def validate_or_create_index_manifest(
     stores: Iterable[Any],
     legacy_state_paths: Iterable[str] = (),
     allow_empty_rewrite: bool = False,
+    read_only: bool = False,
 ) -> None:
-    """Atomically bind persisted vectors and graph state to their producing configuration."""
+    """Atomically bind persisted vectors and graph state to their producing configuration.
+
+    ``read_only`` is for sealed query-time indexes. It validates an existing
+    manifest without creating a lock, temporary file, or replacement manifest.
+    """
+    if read_only:
+        if not os.path.exists(manifest_path):
+            raise StateConsistencyError(f"Read-only index manifest is missing: {manifest_path}.")
+        try:
+            with open(manifest_path, encoding="utf-8") as manifest_file:
+                stored_manifest = json.load(manifest_file)
+        except (OSError, json.JSONDecodeError) as exc:
+            raise StateConsistencyError(f"Cannot read read-only index manifest {manifest_path}: {exc}.") from exc
+        if stored_manifest != manifest:
+            raise StateConsistencyError(f"Read-only index schema/config mismatch in {manifest_path}.")
+        return
+
     temporary_path = manifest_path + ".tmp"
     with FileLock(manifest_path + ".lock"):
         stores = tuple(stores)

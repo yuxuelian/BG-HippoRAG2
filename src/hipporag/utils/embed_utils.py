@@ -1,5 +1,4 @@
 from typing import List
-import torch
 from tqdm import tqdm
 
 
@@ -17,6 +16,12 @@ def retrieve_knn(query_ids: List[str], key_ids: List[str], query_vecs, key_vecs,
     Returns:
 
     """
+    # KNN construction is the only path in this module that requires local
+    # Torch. Keeping it lazy lets existing graph indexes be queried (and graph retrieval
+    # diagnostics run) through non-local embedding providers without loading a
+    # CUDA runtime.
+    import torch
+
     device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
 
     if len(key_vecs) == 0: return {}

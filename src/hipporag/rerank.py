@@ -5,7 +5,10 @@ from copy import deepcopy
 from typing import Union, Optional, List, Dict, Any, Tuple, Literal
 import re
 import ast
+import logging
 from .prompts.filter_default_prompt import best_dspy_prompt
+
+logger = logging.getLogger(__name__)
 
 class Fact(BaseModel):
     fact: list[list[str]] = Field(description="A list of facts, each fact is a list of 3 strings: [subject, predicate, object]")
@@ -34,6 +37,7 @@ class DSPyFilter:
         self.message_template = self.make_template(dspy_file_path)
         self.llm_infer_fn = hipporag.extraction_llm.infer
         self.default_gen_kwargs = {"max_new_tokens": 512}
+        self.last_usage = {"calls": 0, "cache_hits": 0, "metadata": {}}
 
     def make_template(self, dspy_file_path):
         if dspy_file_path is not None:
@@ -52,6 +56,15 @@ class DSPyFilter:
         return message_template
 
     def parse_filter(self, response):
+        """Parse one rerank response without conflating empty output and failure.
+
+        Returns ``(facts, status)`` where status is one of ``valid_nonempty``,
+        ``valid_empty``, ``missing_fact_field`` or ``parse_error``. Callers
+        must not treat a malformed model response as an intentional empty
+        selection.
+        """
+        if not isinstance(response, str):
+            return [], "parse_error"
         sections = [(None, [])]
         field_header_pattern = re.compile('\\[\\[ ## (\\w+) ## \\]\\]')
         for line in response.splitlines():
@@ -61,26 +74,19 @@ class DSPyFilter:
             else:
                 sections[-1][1].append(line)
 
-        sections = [(k, "\n".join(v).strip()) for k, v in sections]
-        parsed = []
-        for k, value in sections:
-            if k == "fact_after_filter":
-                try:
-                    # fields[k] = parse_value(v, signature.output_fields[k].annotation) if _parse_values else v
-                    try:
-                        parsed_value = json.loads(value)
-                    except json.JSONDecodeError:
-                        try:
-                            parsed_value = ast.literal_eval(value)
-                        except (ValueError, SyntaxError):
-                            parsed_value = value
-                    parsed = TypeAdapter(Fact).validate_python(parsed_value).fact
-                except Exception as e:
-                    print(
-                        f"Error parsing field {k}: {e}.\n\n\t\tOn attempting to parse the value\n```\n{value}\n```"
-                    )
-
-        return parsed
+        fact_values = ["\n".join(value).strip() for key, value in sections if key == "fact_after_filter"]
+        if len(fact_values) != 1:
+            return [], "missing_fact_field"
+        value = fact_values[0]
+        try:
+            try:
+                parsed_value = json.loads(value)
+            except json.JSONDecodeError:
+                parsed_value = ast.literal_eval(value)
+            facts = TypeAdapter(Fact).validate_python(parsed_value).fact
+        except Exception:
+            return [], "parse_error"
+        return facts, "valid_nonempty" if facts else "valid_empty"
 
     def llm_call(self, question, fact_before_filter):
         # make prompt
@@ -92,8 +98,14 @@ class DSPyFilter:
             messages=messages,
             **self.default_gen_kwargs
         )
-
-        if len(response) > 1:
+        self.last_usage = {"calls": 1, "cache_hits": 0, "metadata": {}}
+        if isinstance(response, tuple):
+            message = response[0]
+            metadata = response[1] if len(response) > 1 and isinstance(response[1], dict) else {}
+            cache_hit = bool(response[2]) if len(response) > 2 else False
+            self.last_usage = {"calls": 1, "cache_hits": int(cache_hit), "metadata": metadata}
+            return message
+        if isinstance(response, list) and len(response) > 1 and isinstance(response[0], str):
             return response[0]
         return response
 
@@ -107,20 +119,26 @@ class DSPyFilter:
                len_after_rerank: int =None) -> Tuple[List[int], List[Tuple], dict]:
         fact_before_filter = {"fact": [list(candidate_item) for candidate_item in candidate_items]}
         try:
-            # prediction = self.program(question=query, fact_before_filter=json.dumps(fact_before_filter))
             response = self.llm_call(query, json.dumps(fact_before_filter))
-            generated_facts = self.parse_filter(response)
-        except Exception as e:
-            print('exception', e)
-            generated_facts = []
+            generated_facts, parse_status = self.parse_filter(response)
+        except Exception as exc:
+            generated_facts, parse_status = [], "inference_error"
+            logger.warning("Fact rerank inference failed: %s", exc)
         result_indices = []
-        for generated_fact in generated_facts:
-            closest_matched_fact = difflib.get_close_matches(str(generated_fact), [str(i) for i in candidate_items], n=1, cutoff=0.0)[0]
-            try:
-                result_indices.append(candidate_items.index(ast.literal_eval(closest_matched_fact)))
-            except Exception as e:
-                print('result_indices exception', e)
+        if parse_status.startswith("valid_"):
+            for generated_fact in generated_facts:
+                matches = difflib.get_close_matches(str(generated_fact), [str(i) for i in candidate_items], n=1, cutoff=0.0)
+                if not matches:
+                    continue
+                try:
+                    result_indices.append(candidate_items.index(ast.literal_eval(matches[0])))
+                except (ValueError, SyntaxError):
+                    continue
 
         sorted_candidate_indices = [candidate_indices[i] for i in result_indices]
         sorted_candidate_items = [candidate_items[i] for i in result_indices]
-        return sorted_candidate_indices[:len_after_rerank], sorted_candidate_items[:len_after_rerank], {'confidence': None}
+        return sorted_candidate_indices[:len_after_rerank], sorted_candidate_items[:len_after_rerank], {
+            'confidence': None,
+            'parse_status': parse_status,
+            'llm_usage': dict(self.last_usage),
+        }

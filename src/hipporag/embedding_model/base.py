@@ -108,8 +108,14 @@ from filelock import FileLock
 import sqlite3
 import hashlib
 import os
-import torch
+
+
 def make_cache_embed(encode_func, cache_file_name, device):
+    # Torch is required only by local embedding-cache execution. Keeping this
+    # import lazy lets OpenAI-compatible retrieval and graph-only diagnostics
+    # load without a local Torch/CUDA installation.
+    import torch
+
     def wrapper(**kwargs):
         # FOCUS_KEYS = ["instruction", "prompts", "max_length"]
         instruction = kwargs.get("instruction", "")

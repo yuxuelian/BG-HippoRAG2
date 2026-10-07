@@ -14,6 +14,7 @@ from .evaluation.qa_eval import QAExactMatch, QAF1Score
 from .prompts.linking import get_query_instruction
 from .prompts.prompt_template_manager import PromptTemplateManager
 from .utils.misc_utils import QuerySolution, ensure_list_input, min_max_normalize, validate_parallel_input_lengths
+from .passage_rerank import PassageReranker
 from .utils.config_utils import BaseConfig
 from .utils.logging_utils import redact_config
 from .utils.state_utils import component_class_identity, embedding_index_identity, validate_or_create_index_manifest
@@ -158,6 +159,7 @@ class StandardRAG:
         self.prompt_template_manager = self._construct_or_cleanup(
             lambda: PromptTemplateManager(role_mapping={"system": "system", "user": "user", "assistant": "assistant"})
         )
+        self.passage_reranker = PassageReranker(self.global_config)
 
         self.ppr_time = 0
         self.rerank_time = 0
@@ -362,6 +364,32 @@ class StandardRAG:
         else:
             return queries_solutions, all_response_message, all_metadata
 
+    def _get_qa_passages(self, query_solution: QuerySolution) -> List[str]:
+        """Return deduplicated retrieval-top-k + reranked dense-top-k context."""
+        final_passages = list(query_solution.docs[:self.global_config.qa_top_k])
+        if self.global_config.qa_dense_top_k == 0:
+            return final_passages
+
+        dense_doc_ids, _ = self.dense_passage_retrieval(query_solution.question)
+        dense_passages = [
+            self.chunk_embedding_store.get_row(self.passage_node_keys[idx])["content"]
+            for idx in dense_doc_ids[:self.global_config.qa_dense_candidate_top_k]
+        ]
+        reranked_indices = self.passage_reranker.rerank(
+            query_solution.question,
+            dense_passages,
+            self.global_config.qa_dense_top_k,
+        )
+        reranked_dense_passages = [dense_passages[idx] for idx in reranked_indices]
+
+        merged = []
+        seen = set()
+        for passage in final_passages + reranked_dense_passages:
+            if passage not in seen:
+                seen.add(passage)
+                merged.append(passage)
+        return merged
+
     def qa(self, queries: List[QuerySolution]) -> Tuple[List[QuerySolution], List[str], List[Dict]]:
         """
         Executes question-answering (QA) inference using a provided set of query solutions and a language model.
@@ -385,8 +413,10 @@ class StandardRAG:
 
         for query_solution in tqdm(queries, desc="Collecting QA prompts"):
 
-            # obtain the retrieved docs
-            retrieved_passages = query_solution.docs[:self.global_config.qa_top_k]
+            # Keep the final retrieval top-k and merge it with an independently
+            # ranked dense top-k. Exact passage duplicates are removed while
+            # preserving the final retrieval order first.
+            retrieved_passages = self._get_qa_passages(query_solution)
 
             prompt_user = ''
             for passage in retrieved_passages:
