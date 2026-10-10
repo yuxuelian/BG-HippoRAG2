@@ -86,7 +86,8 @@ def main():
     cfg=parse_sealed_index_config(paths,a.dataset,out/'index_llm_cache')
     # Keep the index-producing identity for read-only artifact lookup. The
     # runtime QA model is assigned below after the shared index is opened.
-    cfg.qa_top_k=int(dcd_spec['graph_top_k']) if dcd_enabled else 20;cfg.qa_dense_top_k=int(dcd_spec['dense_final_top_k']) if dcd_enabled else 0;cfg.qa_dense_candidate_top_k=int(dcd_spec['dense_candidate_top_k']) if dcd_enabled else 0;cfg.retrieval_top_k=30 if dcd_enabled else 20;cfg.reranker_base_url=rr['api_base'];cfg.reranker_model_name=rr['reranker_model'];cfg.llm_cache_dir=str(out/'index_llm_cache')
+    # Native20 bypasses the dense branch below, but HippoRAG validation still requires a positive dense candidate bound.
+    cfg.qa_top_k=int(dcd_spec['graph_top_k']) if dcd_enabled else 20;cfg.qa_dense_top_k=int(dcd_spec['dense_final_top_k']) if dcd_enabled else 0;cfg.qa_dense_candidate_top_k=int(dcd_spec['dense_candidate_top_k']) if dcd_enabled else 1;cfg.retrieval_top_k=30 if dcd_enabled else 20;cfg.reranker_base_url=rr['api_base'];cfg.reranker_model_name=rr['reranker_model'];cfg.llm_cache_dir=str(out/'index_llm_cache')
     qa_cfg=BaseConfig(save_dir=str(out),llm_name=gen['chat_model'],llm_base_url=gen['api_base'],llm_api_key_env='SILICONFLOW_API_KEY' if '${SILICONFLOW_API_KEY}' in str(gen.get('api_key')) else None,
         max_new_tokens=int(gen['max_tokens']),temperature=float(gen['temperature']),max_retry_attempts=0,llm_extra_body=gen['extra_body'],llm_cache_dir=str(out/'qa_llm_cache'))
     with HippoRAG(global_config=cfg) as rag:
