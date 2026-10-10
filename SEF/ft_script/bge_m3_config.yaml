@@ -1,0 +1,16 @@
+# BGE-M3 服务配置。数据构建脚本只调用该既有 HTTP 服务，不在脚本内加载模型权重。
+embedding:
+  api_base: http://127.0.0.1:12001/v1
+  api_key: EMPTY
+  model: bge-m3
+  dimension: 1024
+  # 数据构建使用固定 64 条请求批次；每个成功批次会立即 flush 到 Milvus Lite。
+  batch_size: 64
+  timeout_seconds: 6000
+  normalized: true
+
+# 训练阶段的 BGE-M3 本地基座位置；训练脚本可使用该路径加载权重。
+# 如果训练脚本直接加载本地模型，必须遵循共享模型服务生命周期协议。
+model:
+  local_path: /home/kaibo/vertical-rag-finetuning-paper/ft_workspace/models/bge-m3
+  max_length: 512

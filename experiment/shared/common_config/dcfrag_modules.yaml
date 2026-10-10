@@ -1,0 +1,16 @@
+# Pluggable DCF-RAG runtime modules. Both false restores native HippoRAG behavior.
+modules:
+  dcd:
+    enabled: false
+    graph_top_k: 10
+    dense_candidate_top_k: 30
+    dense_final_top_k: 10
+  sef:
+    enabled: false
+    endpoint: http://127.0.0.1:12003
+    # Validation-selected intermediate checkpoint: update step 4200 (F1=0.8936, AUROC=0.9511).
+    checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/bert-base-uncased-v2-xml-sef-6epoch-seed42-step280/checkpoint-step-00004200
+    threshold: 0.5
+    timeout_seconds: 30
+    input_format: "<question>{question}</question><context>{context}</context>"
+    empty_context_fallback: top_probability_one

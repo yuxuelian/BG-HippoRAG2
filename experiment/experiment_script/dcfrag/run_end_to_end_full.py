@@ -6,7 +6,8 @@ checkpoint is required. Gold is never read during runtime.
 """
 from __future__ import annotations
 import argparse,json,time,os
-from concurrent.futures import ThreadPoolExecutor,as_completed
+import requests
+from concurrent.futures import FIRST_COMPLETED,ThreadPoolExecutor,wait
 from pathlib import Path
 import yaml
 from hipporag import HippoRAG
@@ -14,7 +15,7 @@ from hipporag.llm.openai_gpt import CacheOpenAI
 from hipporag.utils.config_utils import BaseConfig
 from hipporag.prompts.prompt_template_manager import PromptTemplateManager
 from hipporag.utils.misc_utils import QuerySolution
-from runner_support import ROOT,DATASETS,resolve_paths,load_runtime_items,parse_sealed_index_config,write_json
+from runner_support import ROOT,DATASETS,resolve_paths,load_runtime_items,parse_sealed_index_config,index_fingerprint,write_json
 
 def load_dotenv_file(path):
     """Load project runtime secrets without printing or persisting their values."""
@@ -47,17 +48,25 @@ def valid_completed(path):
 def main():
     ap=argparse.ArgumentParser()
     ap.add_argument('--dataset',choices=DATASETS,required=True);ap.add_argument('--output-dir',type=Path,required=True)
-    ap.add_argument('--workers',type=int,default=2);ap.add_argument('--config',type=Path,default=ROOT/'experiment/shared/common_config/common_config.yaml')
+    ap.add_argument('--workers',type=int,default=5);ap.add_argument('--config',type=Path,default=ROOT/'experiment/shared/common_config/common_config.yaml')
+    ap.add_argument('--module-config',type=Path,default=ROOT/'experiment/shared/common_config/dcfrag_modules.yaml')
+    ap.add_argument('--enable-dcd',action='store_true',help='Enable dual-channel candidate decoupling.')
+    ap.add_argument('--enable-sef',action='store_true',help='Enable supervised evidence filtering; requires a healthy local SEF service.')
     ap.add_argument('--resume',action='store_true',help='backward-compatible alias for --execution-mode resume')
     ap.add_argument('--execution-mode',choices=('resume','all','failed'),default='resume',help='resume skips successful files; all reruns every item; failed reruns only recorded failures')
     ap.add_argument('--limit',type=int,default=1000)
     ap.add_argument('--max-query-retries',type=int,default=5,help='retries for transient model/API failures per query')
     ap.add_argument('--retry-backoff-seconds',type=float,default=5.0,help='initial exponential backoff between query retries')
     a=ap.parse_args()
-    if a.workers<1 or a.limit not in (100,1000) or a.max_query_retries<0 or a.retry_backoff_seconds<0: raise SystemExit('invalid workers/limit/retry settings')
+    if a.workers<1 or a.limit not in (1,10,100,1000) or a.max_query_retries<0 or a.retry_backoff_seconds<0: raise SystemExit('invalid workers/limit/retry settings')
     load_dotenv_file(ROOT/'experiment/shared/common_config/.env')
-    out=a.output_dir.resolve();results=out/'results';failed=out/'failed';results.mkdir(parents=True,exist_ok=True);failed.mkdir(parents=True,exist_ok=True)
+    out=a.output_dir.resolve()
+    owner = (ROOT / 'experiment/experiment_results/dcfrag-end-to-end-2026-02-08').resolve()
+    if owner not in out.parents and out != owner:
+        raise SystemExit(f'output must be inside experiment workspace: {owner}')
+    results=out/'results';failed=out/'failed';results.mkdir(parents=True,exist_ok=True);failed.mkdir(parents=True,exist_ok=True)
     paths=resolve_paths(a.dataset);items=load_runtime_items(paths['queries'],a.limit)
+    write_json(out/'run-contract.json', {'schema_version': 1, 'dataset': a.dataset, 'limit': a.limit, 'workers': a.workers, 'execution_mode': a.execution_mode, 'runtime_gold_access': 'none', 'runtime_input': str(paths['queries']), 'index_root': str(paths['index']), 'index_fingerprint': index_fingerprint(paths)})
     done={item['id'] for item in items if valid_completed(results/f"{item['id']}.json")}
     failed_ids={item['id'] for item in items if (failed/f"{item['id']}.json").is_file()}
     if a.execution_mode == 'resume':
@@ -68,31 +77,54 @@ def main():
         pending=[item for item in items if item['id'] in failed_ids]
     print(f'loaded mode={a.execution_mode} completed={len(done)} failed_records={len(failed_ids)} pending={len(pending)} total={len(items)} workers={a.workers}',flush=True)
     spec=yaml.safe_load(a.config.read_text(encoding='utf8'));gen=spec['model']['generate_llm'];rr=spec['model']['reranker']
+    module_spec=yaml.safe_load(a.module_config.read_text(encoding='utf8'))['modules'];dcd_spec=module_spec['dcd'];sef_spec=module_spec['sef']
+    dcd_enabled=bool(dcd_spec.get('enabled',False) or a.enable_dcd);sef_enabled=bool(sef_spec.get('enabled',False) or a.enable_sef)
+    contract=load_json(out/'run-contract.json');contract['modules']={'module_config':str(a.module_config),'dcd_enabled':dcd_enabled,'sef_enabled':sef_enabled,'sef_checkpoint':str(sef_spec['checkpoint']) if sef_enabled else None,'sef_input_protocol':str(sef_spec['input_format']) if sef_enabled else None};write_json(out/'run-contract.json',contract)
+    if sef_enabled:
+        status=requests.get(str(sef_spec['endpoint']).rstrip('/')+'/status',timeout=float(sef_spec['timeout_seconds'])).json()
+        if not status.get('status')=='ok' or str(status.get('checkpoint'))!=str(sef_spec['checkpoint']): raise SystemExit('SEF service is unhealthy or serves an unexpected checkpoint')
     cfg=parse_sealed_index_config(paths,a.dataset,out/'index_llm_cache')
     # Keep the index-producing identity for read-only artifact lookup. The
     # runtime QA model is assigned below after the shared index is opened.
-    cfg.qa_top_k=10;cfg.qa_dense_top_k=10;cfg.qa_dense_candidate_top_k=30;cfg.retrieval_top_k=30;cfg.reranker_base_url=rr['api_base'];cfg.reranker_model_name=rr['reranker_model'];cfg.llm_cache_dir=str(out/'index_llm_cache')
-    qa_cfg=BaseConfig(save_dir=str(out),llm_name=gen['chat_model'],llm_base_url=gen['api_base'],llm_api_key_env='SILICONFLOW_API_KEY' if '${SILICONFLOW_API_KEY}' in str(gen.get('api_key')) else None,max_new_tokens=int(gen.get('max_tokens',2000)),temperature=float(gen.get('temperature',0)),max_retry_attempts=0,llm_extra_body=gen.get('extra_body'),llm_cache_dir=str(out/'qa_llm_cache'))
+    cfg.qa_top_k=int(dcd_spec['graph_top_k']) if dcd_enabled else 20;cfg.qa_dense_top_k=int(dcd_spec['dense_final_top_k']) if dcd_enabled else 0;cfg.qa_dense_candidate_top_k=int(dcd_spec['dense_candidate_top_k']) if dcd_enabled else 0;cfg.retrieval_top_k=30 if dcd_enabled else 20;cfg.reranker_base_url=rr['api_base'];cfg.reranker_model_name=rr['reranker_model'];cfg.llm_cache_dir=str(out/'index_llm_cache')
+    qa_cfg=BaseConfig(save_dir=str(out),llm_name=gen['chat_model'],llm_base_url=gen['api_base'],llm_api_key_env='SILICONFLOW_API_KEY' if '${SILICONFLOW_API_KEY}' in str(gen.get('api_key')) else None,
+        max_new_tokens=int(gen['max_tokens']),temperature=float(gen['temperature']),max_retry_attempts=0,llm_extra_body=gen['extra_body'],llm_cache_dir=str(out/'qa_llm_cache'))
     with HippoRAG(global_config=cfg) as rag:
-        rag.qa_llm=CacheOpenAI.from_experiment_config(qa_cfg)
+        # The sealed index keeps its own producer identity for read-only loading.
+        # Runtime retrieval/QA may intentionally use the configured QA model.
+        runtime_llm = CacheOpenAI.from_experiment_config(qa_cfg)
+        rag.qa_llm = runtime_llm
+        rag.extraction_llm = runtime_llm
+        if getattr(rag, 'rerank_filter', None) is not None:
+            rag.rerank_filter.llm_infer_fn = runtime_llm.infer
         if not rag.ready_to_retrieve: rag.prepare_retrieval_objects()
         if pending: rag.get_query_embeddings([x['question'] for x in pending])
         pm=PromptTemplateManager(role_mapping={'system':'system','user':'user','assistant':'assistant'});pname=a.dataset if pm.is_template_name_valid(name=f'rag_qa_{a.dataset}') else 'musique'
         def one(item):
-            total=time.perf_counter()
-            t=time.perf_counter(); solution=rag.retrieve([item['question']],num_to_retrieve=30)[0]; graph_time=time.perf_counter()-t
-            # Preserve only the fixed candidate pool and graph Top-10.
-            content_to_key={rag.chunk_embedding_store.get_row(k)['content']: k for k in rag.passage_node_keys}
-            key_to_id={key: i for i, key in enumerate(rag.passage_node_keys)}
-            candidate_docs=list(solution.docs[:30]); candidate_keys=[content_to_key.get(doc) for doc in candidate_docs]
+            total=time.perf_counter(); native_k=20 if not dcd_enabled else int(dcd_spec['graph_top_k'])
+            t=time.perf_counter(); solution=rag.retrieve([item['question']],num_to_retrieve=20 if not dcd_enabled else 30)[0]; graph_time=time.perf_counter()-t
+            content_to_key={rag.chunk_embedding_store.get_row(k)['content']: k for k in rag.passage_node_keys};key_to_id={key:i for i,key in enumerate(rag.passage_node_keys)}
+            candidate_docs=list(solution.docs[:(20 if not dcd_enabled else 30)]);candidate_keys=[content_to_key.get(doc) for doc in candidate_docs]
             if any(k is None for k in candidate_keys): raise RuntimeError('retrieved passage could not be mapped to an index key')
-            graph=list(candidate_keys[:10]); candidate_ids=[key_to_id[k] for k in candidate_keys]; candidate_scores=list(solution.doc_scores[:30])
-            t=time.perf_counter();dense_ids,dense_scores=rag.dense_passage_retrieval(item['question']);dense=[rag.passage_node_keys[int(x)] for x in dense_ids[:30]];dense_time=time.perf_counter()-t
-            t=time.perf_counter();dense_indices=rag.passage_reranker.rerank(item['question'],[rag.chunk_embedding_store.get_row(k)['content'] for k in dense],10);rerank_time=time.perf_counter()-t;dense10=[dense[i] for i in dense_indices]
-            merged=list(dict.fromkeys(graph+dense10))[:20];ctx=[rag.chunk_embedding_store.get_row(k)['content'] for k in merged]
+            graph=list(candidate_keys[:native_k]);candidate_ids=[key_to_id[k] for k in candidate_keys];candidate_scores=list(solution.doc_scores[:len(candidate_keys)])
+            dense=[];dense_scores=[];dense10=[];dense_time=0.;rerank_time=0.;dense_usage={}
+            merged=list(graph)
+            if dcd_enabled:
+                t=time.perf_counter();dense_ids,dense_scores=rag.dense_passage_retrieval(item['question']);dense=[rag.passage_node_keys[int(x)] for x in dense_ids[:int(dcd_spec['dense_candidate_top_k'])]];dense_time=time.perf_counter()-t
+                t=time.perf_counter();dense_indices=rag.passage_reranker.rerank(item['question'],[rag.chunk_embedding_store.get_row(k)['content'] for k in dense],int(dcd_spec['dense_final_top_k']));rerank_time=time.perf_counter()-t;dense10=[dense[i] for i in dense_indices]
+                merged=list(dict.fromkeys(graph+dense10))[:20];dense_usage=dict(rag.passage_reranker.last_usage)
+            pre_filter=list(merged);sef_scores=[]
+            if sef_enabled:
+                for position,key in enumerate(pre_filter):
+                    text=rag.chunk_embedding_store.get_row(key)['content'];payload={'candidate_id':f'{item["id"]}:{position}:{key}','input_text':f'<question>{item["question"]}</question><context>{text}</context>','timeout_seconds':float(sef_spec['timeout_seconds'])}
+                    score=requests.post(str(sef_spec['endpoint']).rstrip('/')+'/score',json=payload,timeout=float(sef_spec['timeout_seconds'])+2).json()
+                    if 'probability' not in score: raise RuntimeError(f'SEF service response invalid: {score}')
+                    sef_scores.append({'passage_key':key,'probability':float(score['probability']),'label':int(float(score['probability'])>=float(sef_spec['threshold']))})
+                merged=[x['passage_key'] for x in sef_scores if x['label']==1]
+                if not merged: merged=[max(sef_scores,key=lambda x:x['probability'])['passage_key']]
+            ctx=[rag.chunk_embedding_store.get_row(k)['content'] for k in merged]
             prompt=''.join(f'Wikipedia Title: {p}\n\n' for p in ctx)+f'Question: {item["question"]}\nThought: ';msg=pm.render(name=f'rag_qa_{pname}',prompt_user=prompt);t=time.perf_counter();resp,meta,hit=rag.qa_llm.infer(msg);qa_time=time.perf_counter()-t;ans=resp.split('Answer:',1)[1].strip() if 'Answer:' in resp else resp
-            dense_usage=dict(rag.passage_reranker.last_usage)
-            return {'query_id':item['id'],'question':item['question'],'status':'completed','answer':ans,'config':{'qa_model':gen['chat_model'],'dense_reranker_model':rr['reranker_model'],'candidate_top_l':30,'graph_top_k':10,'dense_rerank_top_k':10,'context_max_passages':20},'base_mode':'graph_ppr','candidate_doc_ids':candidate_ids,'candidate_doc_scores':candidate_scores,'candidate_passage_keys':candidate_keys,'graph_top10_passage_keys':graph,'dense_candidate_top30_passage_keys':dense,'dense_candidate_top30_scores':dense_scores[:30].tolist(),'dense_rerank_top10_passage_keys':dense10,'merged_passage_keys':merged,'context_count':len(ctx),'context_characters':sum(len(x) for x in ctx),'estimated_context_tokens':sum(len(x) for x in ctx)//4,'rerank':{'dense_reranker_usage':dense_usage},'qa':{'metadata':meta or {},'cache_hit':bool(hit),'qa_calls':1,'qa_seconds':qa_time},'cost':{'llm_calls_total':1,'fact_rerank_calls':'included_in_retrieve','qa_calls':1,'dense_reranker_calls':int(dense_usage.get('calls',0)),'qa_cache_hits':int(bool(hit)),'llm_metadata':{'qa':meta or {},'dense_reranker':dense_usage.get('metadata',{})}},'runtime':{'total_seconds':time.perf_counter()-total,'graph_retrieval_seconds':graph_time,'dense_retrieval_seconds':dense_time,'dense_rerank_seconds':rerank_time,'qa_seconds':qa_time}}
+            return {'query_id':item['id'],'question':item['question'],'status':'completed','answer':ans,'config':{'qa_model':gen['chat_model'],'dense_reranker_model':rr['reranker_model'],'dcd_enabled':dcd_enabled,'sef_enabled':sef_enabled,'context_max_passages':20},'base_mode':'graph_ppr','candidate_doc_ids':candidate_ids,'candidate_doc_scores':candidate_scores,'candidate_passage_keys':candidate_keys,'graph_top10_passage_keys':graph if dcd_enabled else [],'dense_candidate_top30_passage_keys':dense,'dense_candidate_top30_scores':dense_scores[:len(dense)].tolist() if hasattr(dense_scores,'tolist') else list(dense_scores),'dense_rerank_top10_passage_keys':dense10,'merged_passage_keys':pre_filter,'sef_filtered_passage_keys':merged,'sef_scores':sef_scores,'context_count':len(ctx),'context_characters':sum(len(x) for x in ctx),'estimated_context_tokens':sum(len(x) for x in ctx)//4,'rerank':{'dense_reranker_usage':dense_usage},'qa':{'metadata':meta or {},'cache_hit':bool(hit),'qa_calls':1,'qa_seconds':qa_time},'cost':{'llm_calls_total':1,'fact_rerank_calls':'included_in_retrieve','qa_calls':1,'dense_reranker_calls':int(dense_usage.get('calls',0)),'qa_cache_hits':int(bool(hit)),'llm_metadata':{'qa':meta or {},'dense_reranker':dense_usage.get('metadata',{})}},'runtime':{'total_seconds':time.perf_counter()-total,'graph_retrieval_seconds':graph_time,'dense_retrieval_seconds':dense_time,'dense_rerank_seconds':rerank_time,'qa_seconds':qa_time}}
         def execute(item):
             last_error=None
             for attempt in range(a.max_query_retries + 1):
@@ -109,12 +141,27 @@ def main():
                         time.sleep(delay)
             atomic_json(failed/f"{item['id']}.json",{'query_id':item['id'],'status':'failed','error':repr(last_error),'attempts':a.max_query_retries+1})
             return item['id'],False,repr(last_error)
+        # Bounded producer/consumer queue: at most ``workers`` complete
+        # retrieval->rerank->context->QA tasks are in flight. Each task shares
+        # this one dataset-local read-only ``rag`` instance.
         with ThreadPoolExecutor(max_workers=min(a.workers,len(pending) or 1)) as ex:
-            fs={ex.submit(execute,item):item for item in pending};count=len(done)
-            for f in as_completed(fs):
-                qid,ok,error=f.result()
-                if ok:count+=1;print(f'completed {count}/{len(items)} query_id={qid}',flush=True)
-                else:print(f'failed query_id={qid} error={error}',flush=True)
+            pending_iter=iter(pending)
+            futures={}
+            for _ in range(min(a.workers, len(pending))):
+                item=next(pending_iter, None)
+                if item is None: break
+                futures[ex.submit(execute,item)]=item
+            count=len(done)
+            while futures:
+                completed,_=wait(tuple(futures), return_when=FIRST_COMPLETED)
+                for f in completed:
+                    futures.pop(f)
+                    qid,ok,error=f.result()
+                    if ok: count+=1; print(f'completed {count}/{len(items)} query_id={qid}',flush=True)
+                    else: print(f'failed query_id={qid} error={error}',flush=True)
+                    item=next(pending_iter, None)
+                    if item is not None:
+                        futures[ex.submit(execute,item)]=item
     done={item['id'] for item in items if valid_completed(results/f"{item['id']}.json")}
     if len(done)==len(items): write_json(out/'closed.json',{'status':'closed','items':len(items),'runtime_gold_access':'none','completed_dir':str(results)})
     print(f'completed={len(done)}/{len(items)}',flush=True)
