@@ -14,7 +14,13 @@ DATASETS=('hotpotqa','two_wiki','musique')
 ARMS={'native20':(False,False),'native20-sef':(False,True),'dcd-all':(True,False),'dcd-sef':(True,True)}
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--output-root',type=Path,required=True);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--output-root',type=Path,required=True)
+ p.add_argument('--stage',type=int,choices=(1,10,100),default=None)
+ p.add_argument('--authorized-smoke100-tradeoff',action='store_true',help='User-approved smoke100 characterization despite smoke10 quality regressions; not a quality promotion.')
+ p.add_argument('--human-authorized-gate-skip',action='store_true',help='Explicit human authorization to omit smoke1/10; requires --stage 100 and --authorized-smoke100-tradeoff.')
+ a=p.parse_args()
+ if a.authorized_smoke100_tradeoff and a.stage!=100:raise ValueError('Tradeoff authorization applies only to --stage 100')
+ if a.human_authorized_gate_skip and not (a.stage==100 and a.authorized_smoke100_tradeoff):raise ValueError('Gate skip requires scoped smoke100 tradeoff authorization')
  root=a.output_root.resolve();root.mkdir(parents=True,exist_ok=True)
  config=root/'configs';config.mkdir(exist_ok=True)
  common=ROOT/'experiment/shared/common_config/common_config.yaml'
@@ -26,7 +32,16 @@ def main():
   spec=json.loads(json.dumps(base));spec['modules']['dcd']['enabled']=dcd;spec['modules']['sef']['enabled']=sef
   path=config/f'{arm}.yaml'
   if not path.exists():path.write_text(yaml.safe_dump(spec))
- ckpt=base['modules']['sef']['checkpoint'];service_log=(root/'sef-service.log').open('a');env=dict(os.environ,PYTHONPATH=str(ROOT/'src'))
+ frozen_sef=yaml.safe_load((config/'dcd-sef.yaml').read_text())['modules']['sef']
+ ckpt=frozen_sef['checkpoint'];threshold=float(frozen_sef['threshold']);service_log=(root/'sef-service.log').open('a');env=dict(os.environ,PYTHONPATH=str(ROOT/'src'))
+ if a.authorized_smoke100_tradeoff:
+  if not a.human_authorized_gate_skip:
+   for ds in DATASETS:
+    for arm in ARMS:
+     prior=json.loads((root/'smoke-10'/arm/ds/'offline-metrics.json').read_text())
+     if prior['completed_items']!=10 or prior['failed_items']:raise RuntimeError('Requires completed 2x2 smoke10 outputs or explicit human gate-skip authorization')
+  authorization={'stage':'smoke-100','requested_instances':1200,'goal':'Characterize context reduction versus answer-quality retention; slight decline may be acceptable, no numerical acceptance bound supplied','checkpoint':ckpt,'threshold':threshold,'human_authorized_gate_skip':a.human_authorized_gate_skip,'skipped_gates':['smoke-1','smoke-10'] if a.human_authorized_gate_skip else [],'authorization_instruction':'不需要执行 smoke-1 / smoke-10 直接执行smoke-100; 修改门禁规则; 启动','exploratory_threshold_change_after_smoke10':True,'runtime_gold_access':'none','full_run_authorized':False,'source_commit':commit}
+  (root/'smoke100-tradeoff-authorization.json').write_text(json.dumps(authorization,indent=2))
  def ensure_service():
   try:
    status=requests.get('http://127.0.0.1:12003/status',timeout=3).json()
@@ -56,7 +71,7 @@ def main():
     original=json.loads((source/'results'/path.name).read_text());assert original['merged_passage_keys']==x['merged_passage_keys']
   return metrics
  try:
-  for n in (1,10,100):
+  for n in ((a.stage,) if a.stage else (1,10,100)):
    stage=f'smoke-{n}';summaries={}
    for ds in DATASETS:
     summaries[ds]={}
@@ -66,6 +81,7 @@ def main():
      if sef:ensure_service()
      cmd=[RAG_PY,str(RUNNER),'--dataset',ds,'--output-dir',str(out),'--workers','5','--limit',str(n),'--execution-mode','resume','--module-config',str(config/f'{arm}.yaml'),'--config',str(frozen_common)]
      if source:cmd+=['--candidate-snapshot-dir',str(source)]
+     (root/'queue-progress.json').write_text(json.dumps({'stage':stage,'arm':arm,'dataset':ds,'status':'running','updated_at':datetime.datetime.now().astimezone().isoformat()},indent=2))
      print(f'RUN {stage} {arm} {ds}',flush=True);run(cmd,out/'run.log')
      run([RAG_PY,str(SCORER),'--dataset',ds,'--run-dir',str(out)],out/'score.log')
      m=audit(out,arm,source);summaries[ds][arm]=m
@@ -80,9 +96,9 @@ def main():
      for arm,source in [('native20-sef','native20'),('dcd-sef','dcd-all')]:
       m,b=summaries[ds][arm],summaries[ds][source]
       if m['answer_metrics']['token_f1']<b['answer_metrics']['token_f1']-1e-9 or m['retrieval_metrics']['final_context']['evidence_recall']<b['retrieval_metrics']['final_context']['evidence_recall']-1e-9:regressions.append(f'{ds}:{arm} vs {source}')
-    if regressions:
+    if regressions and not a.authorized_smoke100_tradeoff:
      (root/'stop.json').write_text(json.dumps({'stage':stage,'status':'hold_for_per_item_diagnosis','regressions':regressions},indent=2));print('STOP: quality regressions require per-item audit',regressions,flush=True);return
-  (root/'acceptance-completed.json').write_text(json.dumps({'status':'smoke100_completed','full_run_started':False}))
+  (root/'acceptance-completed.json').write_text(json.dumps({'status':'smoke100_characterization_completed' if a.authorized_smoke100_tradeoff else 'smoke100_completed','full_run_started':False,'quality_promoted':False,'user_authorized_tradeoff_characterization':a.authorized_smoke100_tradeoff}))
  except Exception as exc:
   (root/'interrupted.json').write_text(json.dumps({'error':repr(exc),'time':time.time()}));raise
 if __name__=='__main__':main()
