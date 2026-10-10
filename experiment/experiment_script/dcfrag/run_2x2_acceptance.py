@@ -15,11 +15,14 @@ ARMS={'native20':(False,False),'native20-sef':(False,True),'dcd-all':(True,False
 
 def main():
  p=argparse.ArgumentParser();p.add_argument('--output-root',type=Path,required=True)
- p.add_argument('--stage',type=int,choices=(1,10,100),default=None)
+ p.add_argument('--stage',type=int,choices=(1,10,100,1000),default=None)
+ p.add_argument('--authorized-full',action='store_true',help='Explicit human full-run authorization after audited smoke100.')
  p.add_argument('--authorized-smoke100-tradeoff',action='store_true',help='User-approved smoke100 characterization despite smoke10 quality regressions; not a quality promotion.')
  p.add_argument('--human-authorized-gate-skip',action='store_true',help='Explicit human authorization to omit smoke1/10; requires --stage 100 and --authorized-smoke100-tradeoff.')
  a=p.parse_args()
  if a.authorized_smoke100_tradeoff and a.stage!=100:raise ValueError('Tradeoff authorization applies only to --stage 100')
+ if a.stage==1000 and not a.authorized_full:raise ValueError('Full run requires explicit human authorization')
+ if a.authorized_full and a.stage!=1000:raise ValueError('--authorized-full requires --stage 1000')
  if a.human_authorized_gate_skip and not (a.stage==100 and a.authorized_smoke100_tradeoff):raise ValueError('Gate skip requires scoped smoke100 tradeoff authorization')
  root=a.output_root.resolve();root.mkdir(parents=True,exist_ok=True)
  config=root/'configs';config.mkdir(exist_ok=True)
@@ -57,6 +60,15 @@ def main():
   raise RuntimeError('SEF service failed readiness on physical CUDA1')
  def run(cmd,path):
   with path.open('a') as log:subprocess.run(cmd,cwd=ROOT,env=env,stdout=log,stderr=subprocess.STDOUT,check=True)
+ def memory_preflight(stage,arm,ds):
+  # Never load another dataset index while host memory is under pressure.
+  # This is a conservative admission guard, not a verified peak-memory guarantee.
+  while True:
+   fields={line.split(':')[0]:int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines() if line.split(':')[0] in ('MemAvailable',)}
+   available_gib=fields['MemAvailable']/1024**2
+   if available_gib>=6:return
+   (root/'queue-progress.json').write_text(json.dumps({'stage':stage,'arm':arm,'dataset':ds,'status':'waiting_for_memory','available_gib':available_gib,'minimum_available_gib':6,'updated_at':datetime.datetime.now().astimezone().isoformat()},indent=2))
+   print(f'WAIT host MemAvailable={available_gib:.2f} GiB < 6 GiB; no index loaded',flush=True);time.sleep(30)
  def audit(out,arm,source=None):
   metrics=json.loads((out/'offline-metrics.json').read_text());contract=json.loads((out/'run-contract.json').read_text());items=list((out/'results').glob('*.json'))
   if metrics['completed_items']!=contract['limit'] or metrics['failed_items']:raise RuntimeError(f'incomplete gate: {out}')
@@ -72,12 +84,13 @@ def main():
   return metrics
  try:
   for n in ((a.stage,) if a.stage else (1,10,100)):
-   stage=f'smoke-{n}';summaries={}
+   stage='full' if n==1000 else f'smoke-{n}';summaries={}
    for ds in DATASETS:
     summaries[ds]={}
     for arm in ('native20','native20-sef','dcd-all','dcd-sef'):
      sef=ARMS[arm][1];out=root/stage/arm/ds;out.mkdir(parents=True,exist_ok=True)
      source=(root/stage/('dcd-all' if ARMS[arm][0] else 'native20')/ds) if sef else None
+     memory_preflight(stage,arm,ds)
      if sef:ensure_service()
      cmd=[RAG_PY,str(RUNNER),'--dataset',ds,'--output-dir',str(out),'--workers','5','--limit',str(n),'--execution-mode','resume','--module-config',str(config/f'{arm}.yaml'),'--config',str(frozen_common)]
      if source:cmd+=['--candidate-snapshot-dir',str(source)]
@@ -96,9 +109,9 @@ def main():
      for arm,source in [('native20-sef','native20'),('dcd-sef','dcd-all')]:
       m,b=summaries[ds][arm],summaries[ds][source]
       if m['answer_metrics']['token_f1']<b['answer_metrics']['token_f1']-1e-9 or m['retrieval_metrics']['final_context']['evidence_recall']<b['retrieval_metrics']['final_context']['evidence_recall']-1e-9:regressions.append(f'{ds}:{arm} vs {source}')
-    if regressions and not a.authorized_smoke100_tradeoff:
+    if regressions and not (a.authorized_smoke100_tradeoff or a.authorized_full):
      (root/'stop.json').write_text(json.dumps({'stage':stage,'status':'hold_for_per_item_diagnosis','regressions':regressions},indent=2));print('STOP: quality regressions require per-item audit',regressions,flush=True);return
-  (root/'acceptance-completed.json').write_text(json.dumps({'status':'smoke100_characterization_completed' if a.authorized_smoke100_tradeoff else 'smoke100_completed','full_run_started':False,'quality_promoted':False,'user_authorized_tradeoff_characterization':a.authorized_smoke100_tradeoff}))
+  (root/'acceptance-completed.json').write_text(json.dumps({'status':'full_characterization_completed' if a.authorized_full else ('smoke100_characterization_completed' if a.authorized_smoke100_tradeoff else 'smoke100_completed'),'full_run_started':a.authorized_full,'quality_promoted':False,'user_authorized_tradeoff_characterization':a.authorized_smoke100_tradeoff or a.authorized_full}))
  except Exception as exc:
   (root/'interrupted.json').write_text(json.dumps({'error':repr(exc),'time':time.time()}));raise
 if __name__=='__main__':main()
