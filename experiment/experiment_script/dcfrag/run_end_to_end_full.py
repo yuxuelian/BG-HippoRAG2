@@ -102,27 +102,36 @@ def main():
         if getattr(rag, 'rerank_filter', None) is not None:
             rag.rerank_filter.llm_infer_fn = runtime_llm.infer
         if not rag.ready_to_retrieve: rag.prepare_retrieval_objects()
-        if pending: rag.get_query_embeddings([x['question'] for x in pending])
+        if pending and not snapshot_dir: rag.get_query_embeddings([x['question'] for x in pending])
         pm=PromptTemplateManager(role_mapping={'system':'system','user':'user','assistant':'assistant'});pname=a.dataset if pm.is_template_name_valid(name=f'rag_qa_{a.dataset}') else 'musique'
         def one(item):
             total=time.perf_counter(); native_k=20 if not dcd_enabled else int(dcd_spec['graph_top_k'])
-            t=time.perf_counter(); solution=rag.retrieve([item['question']],num_to_retrieve=20 if not dcd_enabled else 30)[0]; graph_time=time.perf_counter()-t
-            content_to_key={rag.chunk_embedding_store.get_row(k)['content']: k for k in rag.passage_node_keys};key_to_id={key:i for i,key in enumerate(rag.passage_node_keys)}
-            candidate_docs=list(solution.docs[:(20 if not dcd_enabled else 30)]);candidate_keys=[content_to_key.get(doc) for doc in candidate_docs]
-            if any(k is None for k in candidate_keys): raise RuntimeError('retrieved passage could not be mapped to an index key')
-            graph=list(candidate_keys[:native_k]);candidate_ids=[key_to_id[k] for k in candidate_keys];candidate_scores=list(solution.doc_scores[:len(candidate_keys)])
+            graph_time=0.;candidate_keys=[];candidate_ids=[];candidate_scores=[];graph=[]
+            if not snapshot_dir:
+                t=time.perf_counter(); solution=rag.retrieve([item['question']],num_to_retrieve=20 if not dcd_enabled else 30)[0]; graph_time=time.perf_counter()-t
+                content_to_key={rag.chunk_embedding_store.get_row(k)['content']: k for k in rag.passage_node_keys};key_to_id={key:i for i,key in enumerate(rag.passage_node_keys)}
+                candidate_docs=list(solution.docs[:(20 if not dcd_enabled else 30)]);candidate_keys=[content_to_key.get(doc) for doc in candidate_docs]
+                if any(k is None for k in candidate_keys): raise RuntimeError('retrieved passage could not be mapped to an index key')
+                graph=list(candidate_keys[:native_k]);candidate_ids=[key_to_id[k] for k in candidate_keys];candidate_scores=list(solution.doc_scores[:len(candidate_keys)])
             dense=[];dense_scores=[];dense10=[];dense_time=0.;rerank_time=0.;dense_usage={}
             merged=list(graph)
-            if dcd_enabled:
+            if dcd_enabled and not snapshot_dir:
                 t=time.perf_counter();dense_ids,dense_scores=rag.dense_passage_retrieval(item['question']);dense=[rag.passage_node_keys[int(x)] for x in dense_ids[:int(dcd_spec['dense_candidate_top_k'])]];dense_time=time.perf_counter()-t
                 t=time.perf_counter();dense_indices=rag.passage_reranker.rerank(item['question'],[rag.chunk_embedding_store.get_row(k)['content'] for k in dense],int(dcd_spec['dense_final_top_k']));rerank_time=time.perf_counter()-t;dense10=[dense[i] for i in dense_indices]
                 merged=list(dict.fromkeys(graph+dense10))[:20];dense_usage=dict(rag.passage_reranker.last_usage)
             if snapshot_dir:
                 snapshot=load_json(snapshot_dir/'results'/f'{item["id"]}.json')
-                if snapshot.get('status')!='completed' or snapshot.get('query_id')!=item['id']: raise RuntimeError('candidate snapshot result is invalid')
+                if snapshot.get('status')!='completed' or snapshot.get('query_id')!=item['id'] or snapshot.get('question')!=item['question']: raise RuntimeError('candidate snapshot result is invalid')
+                if snapshot['config']['dcd_enabled']!=dcd_enabled: raise RuntimeError('candidate snapshot DCD mode mismatch')
+                source_contract=load_json(snapshot_dir/'run-contract.json')
+                if source_contract['index_fingerprint']!=index_fingerprint(paths): raise RuntimeError('candidate snapshot index fingerprint mismatch')
                 merged=list(snapshot.get('merged_passage_keys') or [])
                 if not merged or len(merged)>20: raise RuntimeError('candidate snapshot must contain 1..20 merged candidates')
-            pre_filter=list(merged);sef_scores=[]
+                candidate_keys=list(snapshot['candidate_passage_keys']);candidate_ids=list(snapshot['candidate_doc_ids']);candidate_scores=list(snapshot['candidate_doc_scores'])
+                graph=list(snapshot.get('graph_top10_passage_keys') or []) if dcd_enabled else list(merged)
+                dense=list(snapshot.get('dense_candidate_top30_passage_keys') or []);dense_scores=list(snapshot.get('dense_candidate_top30_scores') or [])
+                dense10=list(snapshot.get('dense_rerank_top10_passage_keys') or [])
+            pre_filter=list(merged);sef_scores=[];sef_fallback=False
             if sef_enabled:
                 for position,key in enumerate(pre_filter):
                     text=rag.chunk_embedding_store.get_row(key)['content'];payload={'candidate_id':f'{item["id"]}:{position}:{key}','input_text':f'<question>{item["question"]}</question><context>{text}</context>','timeout_seconds':float(sef_spec['timeout_seconds'])}
@@ -130,10 +139,11 @@ def main():
                     if 'probability' not in score: raise RuntimeError(f'SEF service response invalid: {score}')
                     sef_scores.append({'passage_key':key,'probability':float(score['probability']),'label':int(float(score['probability'])>=float(sef_spec['threshold']))})
                 merged=[x['passage_key'] for x in sef_scores if x['label']==1]
-                if not merged: merged=[max(sef_scores,key=lambda x:x['probability'])['passage_key']]
+                if not merged:
+                    merged=[max(sef_scores,key=lambda x:x['probability'])['passage_key']];sef_fallback=True
             ctx=[rag.chunk_embedding_store.get_row(k)['content'] for k in merged]
             prompt=''.join(f'Wikipedia Title: {p}\n\n' for p in ctx)+f'Question: {item["question"]}\nThought: ';msg=pm.render(name=f'rag_qa_{pname}',prompt_user=prompt);t=time.perf_counter();resp,meta,hit=rag.qa_llm.infer(msg);qa_time=time.perf_counter()-t;ans=resp.split('Answer:',1)[1].strip() if 'Answer:' in resp else resp
-            return {'query_id':item['id'],'question':item['question'],'status':'completed','answer':ans,'config':{'qa_model':gen['chat_model'],'dense_reranker_model':rr['reranker_model'],'dcd_enabled':dcd_enabled,'sef_enabled':sef_enabled,'context_max_passages':20},'base_mode':'graph_ppr','candidate_doc_ids':candidate_ids,'candidate_doc_scores':candidate_scores,'candidate_passage_keys':candidate_keys,'graph_top10_passage_keys':graph if dcd_enabled else [],'dense_candidate_top30_passage_keys':dense,'dense_candidate_top30_scores':dense_scores[:len(dense)].tolist() if hasattr(dense_scores,'tolist') else list(dense_scores),'merged_passage_keys':pre_filter,'sef_filtered_passage_keys':merged,'final_context_passage_keys':merged,'pre_filter_context_count':len(pre_filter),'post_filter_context_count':len(merged),'filtered_context_count':len(pre_filter)-len(merged),'sef_scores':sef_scores,'context_count':len(ctx),'context_characters':sum(len(x) for x in ctx),'estimated_context_tokens':sum(len(x) for x in ctx)//4,'rerank':{'dense_reranker_usage':dense_usage},'qa':{'metadata':meta or {},'cache_hit':bool(hit),'qa_calls':1,'qa_seconds':qa_time},'cost':{'llm_calls_total':1,'fact_rerank_calls':'included_in_retrieve','qa_calls':1,'dense_reranker_calls':int(dense_usage.get('calls',0)),'qa_cache_hits':int(bool(hit)),'llm_metadata':{'qa':meta or {},'dense_reranker':dense_usage.get('metadata',{})}},'runtime':{'total_seconds':time.perf_counter()-total,'graph_retrieval_seconds':graph_time,'dense_retrieval_seconds':dense_time,'dense_rerank_seconds':rerank_time,'qa_seconds':qa_time}}
+            return {'query_id':item['id'],'question':item['question'],'status':'completed','answer':ans,'config':{'qa_model':gen['chat_model'],'dense_reranker_model':rr['reranker_model'],'dcd_enabled':dcd_enabled,'sef_enabled':sef_enabled,'context_max_passages':20},'base_mode':'graph_ppr','candidate_doc_ids':candidate_ids,'candidate_doc_scores':candidate_scores,'candidate_passage_keys':candidate_keys,'graph_top10_passage_keys':graph if dcd_enabled else [],'dense_candidate_top30_passage_keys':dense,'dense_candidate_top30_scores':dense_scores[:len(dense)].tolist() if hasattr(dense_scores,'tolist') else list(dense_scores),'dense_rerank_top10_passage_keys':dense10,'candidate_snapshot_reused':bool(snapshot_dir),'cost_scope':'context_filter_qa_replay' if snapshot_dir else 'end_to_end','sef_empty_context_fallback':sef_fallback,'merged_passage_keys':pre_filter,'sef_filtered_passage_keys':merged,'final_context_passage_keys':merged,'pre_filter_context_count':len(pre_filter),'post_filter_context_count':len(merged),'filtered_context_count':len(pre_filter)-len(merged),'sef_scores':sef_scores,'context_count':len(ctx),'context_characters':sum(len(x) for x in ctx),'estimated_context_tokens':sum(len(x) for x in ctx)//4,'rerank':{'dense_reranker_usage':dense_usage},'qa':{'metadata':meta or {},'cache_hit':bool(hit),'qa_calls':1,'qa_seconds':qa_time},'cost':{'llm_calls_total':1,'fact_rerank_calls':'included_in_retrieve','qa_calls':1,'dense_reranker_calls':int(dense_usage.get('calls',0)),'qa_cache_hits':int(bool(hit)),'llm_metadata':{'qa':meta or {},'dense_reranker':dense_usage.get('metadata',{})}},'runtime':{'total_seconds':time.perf_counter()-total,'graph_retrieval_seconds':graph_time,'dense_retrieval_seconds':dense_time,'dense_rerank_seconds':rerank_time,'qa_seconds':qa_time}}
         def execute(item):
             last_error=None
             for attempt in range(a.max_query_retries + 1):

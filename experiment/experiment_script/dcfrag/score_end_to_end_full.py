@@ -134,7 +134,9 @@ def main() -> None:
     for row in runtime:
         qid = row["query_id"]
         gold_set = gold.get(qid, set())
-        metrics = {mode: evidence_metrics(row.get(field) or [], gold_set) for mode, field in modes.items()}
+        selections = {mode: row.get(field) or [] for mode, field in modes.items()}
+        selections['final_context'] = row.get('final_context_passage_keys', row.get('sef_filtered_passage_keys', row.get('merged_passage_keys', [])))
+        metrics = {mode: evidence_metrics(selected, gold_set) for mode, selected in selections.items()}
         prediction = row.get("answer") or ""
         predictions.append(prediction)
         answer_gold.append(gold_answers.get(qid, []))
@@ -202,7 +204,7 @@ def main() -> None:
             "tokens": token_fields,
             "llm_calls": {"qa_calls": sum(int((x.get("cost") or {}).get("qa_calls", 0) or 0) for x in per_query), "dense_reranker_calls": sum(int((x.get("cost") or {}).get("dense_reranker_calls", 0) or 0) for x in per_query)},
             "latency_seconds": {"total_sum": sum(runtime_seconds), "total_mean": mean(runtime_seconds), "total_p50": percentile(runtime_seconds, 50), "total_p95": percentile(runtime_seconds, 95), "qa_mean": mean(qa_seconds), "graph_retrieval_mean": mean(retrieval_seconds)},
-            "context": {"mean_count": mean([x.get("context_count") or 0 for x in per_query]), "mean_characters": mean([x.get("context_characters") or 0 for x in per_query]), "mean_estimated_tokens": mean([x.get("estimated_context_tokens") or 0 for x in per_query])},
+            "context": {"mean_pre_filter_count": mean([x.get("pre_filter_context_count") or 0 for x in per_query]), "mean_post_filter_count": mean([x.get("post_filter_context_count") or 0 for x in per_query]), "mean_filtered_count": mean([x.get("filtered_context_count") or 0 for x in per_query]), "mean_count": mean([x.get("context_count") or 0 for x in per_query]), "mean_characters": mean([x.get("context_characters") or 0 for x in per_query]), "mean_estimated_tokens": mean([x.get("estimated_context_tokens") or 0 for x in per_query])},
         },
         "source_files": {"result_dir": str(result_dir), "gold_answers": str(ROOT / "experiment/shared/00_1000_query" / f"{args.dataset}.jsonl"), "gold_evidence": str(ROOT / "experiment/shared/00_1000_query" / f"{args.dataset}.official_gold_evidence.jsonl")},
         "per_query_output": str(per_query_output),
