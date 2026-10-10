@@ -50,6 +50,7 @@ def main():
     ap.add_argument('--dataset',choices=DATASETS,required=True);ap.add_argument('--output-dir',type=Path,required=True)
     ap.add_argument('--workers',type=int,default=5);ap.add_argument('--config',type=Path,default=ROOT/'experiment/shared/common_config/common_config.yaml')
     ap.add_argument('--module-config',type=Path,default=ROOT/'experiment/shared/common_config/dcfrag_modules.yaml')
+    ap.add_argument('--candidate-snapshot-dir',type=Path,default=None,help='Read-only per-query result snapshot whose merged candidates are reused before SEF filtering.')
     ap.add_argument('--enable-dcd',action='store_true',help='Enable dual-channel candidate decoupling.')
     ap.add_argument('--enable-sef',action='store_true',help='Enable supervised evidence filtering; requires a healthy local SEF service.')
     ap.add_argument('--resume',action='store_true',help='backward-compatible alias for --execution-mode resume')
@@ -79,7 +80,9 @@ def main():
     spec=yaml.safe_load(a.config.read_text(encoding='utf8'));gen=spec['model']['generate_llm'];rr=spec['model']['reranker']
     module_spec=yaml.safe_load(a.module_config.read_text(encoding='utf8'))['modules'];dcd_spec=module_spec['dcd'];sef_spec=module_spec['sef']
     dcd_enabled=bool(dcd_spec.get('enabled',False) or a.enable_dcd);sef_enabled=bool(sef_spec.get('enabled',False) or a.enable_sef)
-    contract=load_json(out/'run-contract.json');contract['modules']={'module_config':str(a.module_config),'dcd_enabled':dcd_enabled,'sef_enabled':sef_enabled,'sef_checkpoint':str(sef_spec['checkpoint']) if sef_enabled else None,'sef_input_protocol':str(sef_spec['input_format']) if sef_enabled else None};write_json(out/'run-contract.json',contract)
+    snapshot_dir=a.candidate_snapshot_dir.resolve() if a.candidate_snapshot_dir else None
+    if snapshot_dir and not (snapshot_dir/'results').is_dir(): raise SystemExit(f'candidate snapshot has no results directory: {snapshot_dir}')
+    contract=load_json(out/'run-contract.json');contract['modules']={'module_config':str(a.module_config),'dcd_enabled':dcd_enabled,'sef_enabled':sef_enabled,'sef_checkpoint':str(sef_spec['checkpoint']) if sef_enabled else None,'sef_input_protocol':str(sef_spec['input_format']) if sef_enabled else None,'candidate_snapshot_dir':str(snapshot_dir) if snapshot_dir else None};write_json(out/'run-contract.json',contract)
     if sef_enabled:
         status=requests.get(str(sef_spec['endpoint']).rstrip('/')+'/status',timeout=float(sef_spec['timeout_seconds'])).json()
         if not status.get('status')=='ok' or str(status.get('checkpoint'))!=str(sef_spec['checkpoint']): raise SystemExit('SEF service is unhealthy or serves an unexpected checkpoint')
@@ -114,6 +117,11 @@ def main():
                 t=time.perf_counter();dense_ids,dense_scores=rag.dense_passage_retrieval(item['question']);dense=[rag.passage_node_keys[int(x)] for x in dense_ids[:int(dcd_spec['dense_candidate_top_k'])]];dense_time=time.perf_counter()-t
                 t=time.perf_counter();dense_indices=rag.passage_reranker.rerank(item['question'],[rag.chunk_embedding_store.get_row(k)['content'] for k in dense],int(dcd_spec['dense_final_top_k']));rerank_time=time.perf_counter()-t;dense10=[dense[i] for i in dense_indices]
                 merged=list(dict.fromkeys(graph+dense10))[:20];dense_usage=dict(rag.passage_reranker.last_usage)
+            if snapshot_dir:
+                snapshot=load_json(snapshot_dir/'results'/f'{item["id"]}.json')
+                if snapshot.get('status')!='completed' or snapshot.get('query_id')!=item['id']: raise RuntimeError('candidate snapshot result is invalid')
+                merged=list(snapshot.get('merged_passage_keys') or [])
+                if not merged or len(merged)>20: raise RuntimeError('candidate snapshot must contain 1..20 merged candidates')
             pre_filter=list(merged);sef_scores=[]
             if sef_enabled:
                 for position,key in enumerate(pre_filter):
@@ -125,7 +133,7 @@ def main():
                 if not merged: merged=[max(sef_scores,key=lambda x:x['probability'])['passage_key']]
             ctx=[rag.chunk_embedding_store.get_row(k)['content'] for k in merged]
             prompt=''.join(f'Wikipedia Title: {p}\n\n' for p in ctx)+f'Question: {item["question"]}\nThought: ';msg=pm.render(name=f'rag_qa_{pname}',prompt_user=prompt);t=time.perf_counter();resp,meta,hit=rag.qa_llm.infer(msg);qa_time=time.perf_counter()-t;ans=resp.split('Answer:',1)[1].strip() if 'Answer:' in resp else resp
-            return {'query_id':item['id'],'question':item['question'],'status':'completed','answer':ans,'config':{'qa_model':gen['chat_model'],'dense_reranker_model':rr['reranker_model'],'dcd_enabled':dcd_enabled,'sef_enabled':sef_enabled,'context_max_passages':20},'base_mode':'graph_ppr','candidate_doc_ids':candidate_ids,'candidate_doc_scores':candidate_scores,'candidate_passage_keys':candidate_keys,'graph_top10_passage_keys':graph if dcd_enabled else [],'dense_candidate_top30_passage_keys':dense,'dense_candidate_top30_scores':dense_scores[:len(dense)].tolist() if hasattr(dense_scores,'tolist') else list(dense_scores),'dense_rerank_top10_passage_keys':dense10,'merged_passage_keys':pre_filter,'sef_filtered_passage_keys':merged,'sef_scores':sef_scores,'context_count':len(ctx),'context_characters':sum(len(x) for x in ctx),'estimated_context_tokens':sum(len(x) for x in ctx)//4,'rerank':{'dense_reranker_usage':dense_usage},'qa':{'metadata':meta or {},'cache_hit':bool(hit),'qa_calls':1,'qa_seconds':qa_time},'cost':{'llm_calls_total':1,'fact_rerank_calls':'included_in_retrieve','qa_calls':1,'dense_reranker_calls':int(dense_usage.get('calls',0)),'qa_cache_hits':int(bool(hit)),'llm_metadata':{'qa':meta or {},'dense_reranker':dense_usage.get('metadata',{})}},'runtime':{'total_seconds':time.perf_counter()-total,'graph_retrieval_seconds':graph_time,'dense_retrieval_seconds':dense_time,'dense_rerank_seconds':rerank_time,'qa_seconds':qa_time}}
+            return {'query_id':item['id'],'question':item['question'],'status':'completed','answer':ans,'config':{'qa_model':gen['chat_model'],'dense_reranker_model':rr['reranker_model'],'dcd_enabled':dcd_enabled,'sef_enabled':sef_enabled,'context_max_passages':20},'base_mode':'graph_ppr','candidate_doc_ids':candidate_ids,'candidate_doc_scores':candidate_scores,'candidate_passage_keys':candidate_keys,'graph_top10_passage_keys':graph if dcd_enabled else [],'dense_candidate_top30_passage_keys':dense,'dense_candidate_top30_scores':dense_scores[:len(dense)].tolist() if hasattr(dense_scores,'tolist') else list(dense_scores),'merged_passage_keys':pre_filter,'sef_filtered_passage_keys':merged,'final_context_passage_keys':merged,'pre_filter_context_count':len(pre_filter),'post_filter_context_count':len(merged),'filtered_context_count':len(pre_filter)-len(merged),'sef_scores':sef_scores,'context_count':len(ctx),'context_characters':sum(len(x) for x in ctx),'estimated_context_tokens':sum(len(x) for x in ctx)//4,'rerank':{'dense_reranker_usage':dense_usage},'qa':{'metadata':meta or {},'cache_hit':bool(hit),'qa_calls':1,'qa_seconds':qa_time},'cost':{'llm_calls_total':1,'fact_rerank_calls':'included_in_retrieve','qa_calls':1,'dense_reranker_calls':int(dense_usage.get('calls',0)),'qa_cache_hits':int(bool(hit)),'llm_metadata':{'qa':meta or {},'dense_reranker':dense_usage.get('metadata',{})}},'runtime':{'total_seconds':time.perf_counter()-total,'graph_retrieval_seconds':graph_time,'dense_retrieval_seconds':dense_time,'dense_rerank_seconds':rerank_time,'qa_seconds':qa_time}}
         def execute(item):
             last_error=None
             for attempt in range(a.max_query_retries + 1):

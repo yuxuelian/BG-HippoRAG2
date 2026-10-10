@@ -126,6 +126,7 @@ def main() -> None:
         "graph_top10": "graph_top10_passage_keys",
         "dense_rerank_top10": "dense_rerank_top10_passage_keys",
         "merged_context": "merged_passage_keys",
+        "final_context": "final_context_passage_keys",
     }
     per_query: list[dict[str, Any]] = []
     predictions: list[str] = []
@@ -141,6 +142,9 @@ def main() -> None:
             "query_id": qid,
             "answer": {"prediction": prediction},
             "metrics": metrics,
+            "pre_filter_context_count": row.get("pre_filter_context_count", len(row.get("merged_passage_keys") or [])),
+            "post_filter_context_count": row.get("post_filter_context_count", row.get("context_count")),
+            "filtered_context_count": row.get("filtered_context_count", 0),
             "context_count": row.get("context_count"),
             "context_characters": row.get("context_characters"),
             "estimated_context_tokens": row.get("estimated_context_tokens"),
