@@ -17,12 +17,14 @@ def main():
  p=argparse.ArgumentParser();p.add_argument('--output-root',type=Path,required=True)
  p.add_argument('--stage',type=int,choices=(1,10,100,1000),default=None)
  p.add_argument('--authorized-full',action='store_true',help='Explicit human full-run authorization after audited smoke100.')
+ p.add_argument('--min-available-memory-gib',type=float,default=6.0,help='Host memory admission threshold; 0 disables waiting only with explicit user acceptance of OOM risk.')
  p.add_argument('--authorized-smoke100-tradeoff',action='store_true',help='User-approved smoke100 characterization despite smoke10 quality regressions; not a quality promotion.')
  p.add_argument('--human-authorized-gate-skip',action='store_true',help='Explicit human authorization to omit smoke1/10; requires --stage 100 and --authorized-smoke100-tradeoff.')
  a=p.parse_args()
  if a.authorized_smoke100_tradeoff and a.stage!=100:raise ValueError('Tradeoff authorization applies only to --stage 100')
  if a.stage==1000 and not a.authorized_full:raise ValueError('Full run requires explicit human authorization')
  if a.authorized_full and a.stage!=1000:raise ValueError('--authorized-full requires --stage 1000')
+ if a.min_available_memory_gib<0:raise ValueError('Memory threshold must be nonnegative')
  if a.human_authorized_gate_skip and not (a.stage==100 and a.authorized_smoke100_tradeoff):raise ValueError('Gate skip requires scoped smoke100 tradeoff authorization')
  root=a.output_root.resolve();root.mkdir(parents=True,exist_ok=True)
  config=root/'configs';config.mkdir(exist_ok=True)
@@ -66,9 +68,9 @@ def main():
   while True:
    fields={line.split(':')[0]:int(line.split()[1]) for line in Path('/proc/meminfo').read_text().splitlines() if line.split(':')[0] in ('MemAvailable',)}
    available_gib=fields['MemAvailable']/1024**2
-   if available_gib>=6:return
-   (root/'queue-progress.json').write_text(json.dumps({'stage':stage,'arm':arm,'dataset':ds,'status':'waiting_for_memory','available_gib':available_gib,'minimum_available_gib':6,'updated_at':datetime.datetime.now().astimezone().isoformat()},indent=2))
-   print(f'WAIT host MemAvailable={available_gib:.2f} GiB < 6 GiB; no index loaded',flush=True);time.sleep(30)
+   if available_gib>=a.min_available_memory_gib:return
+   (root/'queue-progress.json').write_text(json.dumps({'stage':stage,'arm':arm,'dataset':ds,'status':'waiting_for_memory','available_gib':available_gib,'minimum_available_gib':a.min_available_memory_gib,'updated_at':datetime.datetime.now().astimezone().isoformat()},indent=2))
+   print(f'WAIT host MemAvailable={available_gib:.2f} GiB < {a.min_available_memory_gib} GiB; no index loaded',flush=True);time.sleep(30)
  def audit(out,arm,source=None):
   metrics=json.loads((out/'offline-metrics.json').read_text());contract=json.loads((out/'run-contract.json').read_text());items=list((out/'results').glob('*.json'))
   if metrics['completed_items']!=contract['limit'] or metrics['failed_items']:raise RuntimeError(f'incomplete gate: {out}')
