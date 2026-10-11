@@ -16,11 +16,13 @@ ARMS={'native20':(False,False),'native20-sef':(False,True),'dcd-all':(True,False
 def main():
  p=argparse.ArgumentParser();p.add_argument('--output-root',type=Path,required=True)
  p.add_argument('--stage',type=int,choices=(1,10,100,1000),default=None)
+ p.add_argument('--workers',type=int,default=5,help='Query concurrency per dataset; operational only, successful items remain reusable.')
  p.add_argument('--authorized-full',action='store_true',help='Explicit human full-run authorization after audited smoke100.')
  p.add_argument('--min-available-memory-gib',type=float,default=6.0,help='Host memory admission threshold; 0 disables waiting only with explicit user acceptance of OOM risk.')
  p.add_argument('--authorized-smoke100-tradeoff',action='store_true',help='User-approved smoke100 characterization despite smoke10 quality regressions; not a quality promotion.')
  p.add_argument('--human-authorized-gate-skip',action='store_true',help='Explicit human authorization to omit smoke1/10; requires --stage 100 and --authorized-smoke100-tradeoff.')
  a=p.parse_args()
+ if a.workers<1:raise ValueError('--workers must be positive')
  if a.authorized_smoke100_tradeoff and a.stage!=100:raise ValueError('Tradeoff authorization applies only to --stage 100')
  if a.stage==1000 and not a.authorized_full:raise ValueError('Full run requires explicit human authorization')
  if a.authorized_full and a.stage!=1000:raise ValueError('--authorized-full requires --stage 1000')
@@ -94,7 +96,7 @@ def main():
      source=(root/stage/('dcd-all' if ARMS[arm][0] else 'native20')/ds) if sef else None
      memory_preflight(stage,arm,ds)
      if sef:ensure_service()
-     cmd=[RAG_PY,str(RUNNER),'--dataset',ds,'--output-dir',str(out),'--workers','5','--limit',str(n),'--execution-mode','resume','--module-config',str(config/f'{arm}.yaml'),'--config',str(frozen_common)]
+     cmd=[RAG_PY,str(RUNNER),'--dataset',ds,'--output-dir',str(out),'--workers',str(a.workers),'--limit',str(n),'--execution-mode','resume','--module-config',str(config/f'{arm}.yaml'),'--config',str(frozen_common)]
      if source:cmd+=['--candidate-snapshot-dir',str(source)]
      (root/'queue-progress.json').write_text(json.dumps({'stage':stage,'arm':arm,'dataset':ds,'status':'running','updated_at':datetime.datetime.now().astimezone().isoformat()},indent=2))
      print(f'RUN {stage} {arm} {ds}',flush=True);run(cmd,out/'run.log')
