@@ -194,7 +194,8 @@ def main() -> None:
                "train_batch_size":batch_size,"gradient_accumulation_steps":accumulation,
                "learning_rate":float(spec["learning_rate"]),"weight_decay":float(spec["weight_decay"]),
                "warmup_ratio":float(spec["warmup_ratio"]),"max_length":int(spec["max_length"]),
-               "save_steps":save_steps,"num_workers":0}
+               "save_steps":save_steps,"num_workers":0,
+               "positive_class_weight":float(spec.get('positive_class_weight',1.0)),"selection_policy":cfg.get('selection')}
 
     resume_state=None
     if args.resume_from:
@@ -249,7 +250,12 @@ def main() -> None:
             if micro_index < start_micro: continue
             batch={key:value.to(device,non_blocking=True) for key,value in batch.items()}
             with torch.autocast(device_type="cuda",dtype=torch.float16,enabled=spec["mixed_precision"]=="fp16"):
-                result=model(**batch); loss=result.loss/accumulation
+                result=model(**batch)
+                if float(spec.get('positive_class_weight',1.0))!=1.0:
+                    weights=torch.tensor([1.0,float(spec['positive_class_weight'])],device=device)
+                    raw_loss=torch.nn.functional.cross_entropy(result.logits,batch['labels'],weight=weights)
+                else:raw_loss=result.loss
+                loss=raw_loss/accumulation
             scaler.scale(loss).backward(); losses.append(float(loss.detach().cpu())*accumulation)
             micro_done=micro_index+1; update_boundary=(micro_done%accumulation==0 or micro_done==len(loader))
             if update_boundary:
@@ -277,6 +283,9 @@ def main() -> None:
             atomic_torch_save(best_dir/STATE_FILE,epoch_state)
         atomic_json(output_root/"metrics.json",{"epochs":metrics,"best_f1":best_f1,"latest_epoch":epoch,"global_update_step":global_update})
         epoch += 1; start_micro = 0
+    if not args.dry_run and 'selection' in cfg:
+        from sef_recall_selection import select_all
+        select_all(model,tokenizer,valid_rows,validation_loader,output_root,device,cfg['selection'])
     if not args.dry_run:
         atomic_json(output_root/"completed.json",{"status":"complete","total_epochs":total_epochs,"best_validation_f1":best_f1,
                     "global_update_step":global_update,"epochs":metrics})
