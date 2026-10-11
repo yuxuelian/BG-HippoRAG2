@@ -35,12 +35,29 @@ All three offline analysis scripts ran on actual v3 smoke100 snapshots for all t
 
 No model calls were made. This validates script execution/accounting, not a new quality promotion. Full analyses must wait for complete v3 full artifacts.
 
-## Next batch (not implemented yet)
+## Second implementation batch
 
-1. Standalone DCD retrieval sensitivity runner: real raw10/20/30/50 and native/dense5/15,10/10,15/5 with parameters captured in snapshot. Reuse shared sealed index; do not silently truncate raw50 to30. Separate retrieval-only and QA stages.
-2. Baseline comparability audit (Top5 vs Native20, model/prompt/budget/corpus/evidence mappings). Existing CatRAG/HippoRAG baseline paths do not automatically establish matched configuration.
-3. SEF full online latency benchmark: record service time, batch sizes, cold/warm load and complete query costs. Replay timing cannot prove end-to-end speedup.
-4. Training negative strategy experiments only if manuscript keeps that claim; freeze positive/query/hop samples and modify only negatives.
+- `run_dcd_sensitivity.py`: standalone retrieval-only collector. Once per query obtains Native30 and Dense50, then scores raw10/20/30/50 with complete reranker permutations. Produces Native/Dense5/15,10/10,15/5 variants from same rankings; one dataset-shared sealed index, worker-local HTTP response state; rejects missing candidates and invalid permutations. Default dry plan; `--execute` starts local retrieval calls, no QA. Each per-query result immediately persists; matching fingerprint success files are skipped on resume.
+- `score_dcd_sensitivity.py`: offline CRecall/FCR/precision/unique count from sensitivity snapshots. EM/F1 explicitly N/A until a separately registered QA replay is run.
+- `audit_baseline_comparability.py`: conservative manifest checks. Missing identity fields stay unknown; optional explicit dotted-path field map lets authors connect evidence-backed schema differences. No automatic equivalence from similar model names or similar scores. Real old Top5-vs-current-Native20 audit returned `not_established` as expected.
+- `benchmark_sef_runtime.py`: warm-service HTTP scoring benchmark using exact snapshot passage texts; records request count, wall time, throughput, p50/p95 and server batching counters. One warm-up is counted separately. No QA or local model weights. Does not measure cold load or full RAG latency.
+
+Examples (dry plans; no model calls unless `--execute`):
+
+```bash
+$PY experiment/experiment_script/dcfrag/run_dcd_sensitivity.py --dataset two_wiki --limit 100 --workers 5 --output /tmp/sensitivity-new
+$PY experiment/experiment_script/dcfrag/score_dcd_sensitivity.py --dataset two_wiki --run-dir /tmp/sensitivity-new --output /tmp/sensitivity-score-new
+$PY experiment/experiment_script/dcfrag/benchmark_sef_runtime.py --snapshot-dir "$R/smoke-100/dcd-all/hotpotqa" --checkpoint /absolute/path/to/step2520 --output /tmp/sef-benchmark-new
+```
+
+Validation: six synthetic tests passed; sensitivity dry plan printed all six variants and 400 reranker calls for100queries; benchmark dry plan resolved1404actual candidates across100queries. No model call was made in these checks. Live sensitivity and benchmarks remain unexecuted; default dry-run output is a plan, not completed experiment evidence.
+
+## Remaining work
+
+1. Sensitivity QA replay for answer-side F1 trends; current collector/scorer is retrieval-only.
+2. Truly matched end-to-end latency benchmark and cold-load timing. HTTP warm filtering measurements cannot fill an end-to-end speedup claim.
+3. Negative strategy dataset/train variants only if the manuscript retains that comparison claim.
+4. Supply evidence-backed mappings for each baseline manifest and resolve unknown prompt/model revisions before claiming comparability.
 
 ## Caveats
 

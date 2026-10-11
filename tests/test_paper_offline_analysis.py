@@ -7,6 +7,8 @@ from offline_analysis_common import evidence,hop
 from paired_statistics import holm,binary_test,bootstrap_delta
 import numpy as np
 from run_candidate_processing_controls import rrf_order
+from run_dcd_sensitivity import merge_variant,VARIANTS
+from audit_baseline_comparability import flatten
 
 
 def test_dcd_same_snapshot_and_sources():
@@ -31,6 +33,19 @@ def test_rrf_retains_all_candidates():
     result=rrf_order(keys,['both','native'],['both','dense'])
     assert result[0]=='both' and set(result)==set(keys) and len(result)==3
     assert rrf_order(['a','b'],['a'],['b'])==['a','b']
+
+
+def test_sensitivity_uses_real_windows_and_quotas():
+    native=[f'n{i}' for i in range(30)];raw=[f'd{i}' for i in range(50)]
+    assert (10,50,10) in VARIANTS
+    ns,ds,merged=merge_variant(native,raw,list(reversed(range(50))),5,15)
+    assert len(ns)==5 and len(ds)==15 and len(merged)==20 and ds[0]=='d49'
+    try:merge_variant(native,raw,[0]*50,10,10);raise AssertionError('duplicate indices accepted')
+    except ValueError:pass
+
+
+def test_manifest_flatten_explicit_paths():
+    assert flatten({'model':{'qa':'bert'},'budget':20})=={'model.qa':'bert','budget':20}
 
 
 def test_paired_stats():
