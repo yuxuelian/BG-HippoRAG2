@@ -15,7 +15,7 @@ from pathlib import Path
 import requests
 import yaml
 from pymilvus import MilvusClient
-from sef_data_common import DATASET_ORDER, format_sef_input, has_answer_leakage, holdout_records, load_jsonl, normalized_text, stable_int, text_hash, write_jsonl
+from sef_data_common import DATASET_ORDER, format_sef_input, has_answer_leakage, holdout_records, load_jsonl, normalized_text, stable_int, text_hash, write_jsonl, iter_records
 
 
 def title(text):
@@ -37,18 +37,27 @@ def main():
     if bge['model']!=index_manifest['embedding']['model'] or int(bge['dimension'])!=index_manifest['embedding']['dim']:raise ValueError('Embedding model mismatch')
     config={'source':str(a.source.resolve()),'seed':a.seed,'format':'<question>{question}</question><context>{context}</context>',
             'hop_balance_unit':'pair_count','train_hop_pairs':{'2':6000,'3':6000,'4':6000},'validation_hop_pairs':{'2':664,'3':672,'4':664},
-            'negative_policy':'dense non-gold weak labels; exclude all own gold normalized texts, same gold titles, duplicates, same source query',
+            'negative_policy':'dense non-gold weak labels; exclude all own COMPLETE answerable gold normalized texts, same gold titles, duplicates, same source query',
+            'musique_gold_policy':'answerable=True source only; complete gold count must equal hop count',
             'index_manifest_sha256':hashlib.sha256((source_index/'manifest.json').read_bytes()).hexdigest(),'bge_config':bge}
     manifest_path=a.output/'build_config.json'
     if manifest_path.exists() and json.loads(manifest_path.read_text())!=config:raise ValueError('Resume config mismatch')
     manifest_path.write_text(json.dumps(config,indent=2))
     contexts={x['context_id']:x for x in load_jsonl(source_index/'gold_contexts.jsonl')}
     client=MilvusClient(uri=str(source_index/'gold_contexts.db'));collection=index_manifest['collection']
+    # Preserve v2 question split membership but replace incomplete MuSiQue gold
+    # from unanswerable variants with the original answerable record's full gold.
+    musique_gold={q['question_id']:q for q in iter_records(Path('/home/kaibo/ba-rag-paper/original_dataset'),'musique')}
     all_selected={};audit={}
     for split in ('train','validation'):
         source_rows=load_jsonl(a.source/'splits'/f'{split}_queries.jsonl')
         by_bucket=collections.defaultdict(list)
         for q in source_rows:
+            if q['dataset']=='musique':
+                complete=musique_gold.get(q['question_id'])
+                if complete is None:continue
+                q={**q,**complete}
+                if len({text_hash(c) for c in q['gold_contexts']})!=int(q['question_id'][0]):continue
             if f"{q['dataset']}:{q['question_id']}" in hold['ids'] or text_hash(q['question']) in hold['hashes'] or has_answer_leakage(q['question']):continue
             unique={}
             for c in q['gold_contexts']:

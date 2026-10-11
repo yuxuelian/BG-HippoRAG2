@@ -123,6 +123,10 @@ def iter_musique(root: Path) -> Iterable[dict[str, Any]]:
     with path.open(encoding="utf-8") as f:
         for line in f:
             row = json.loads(line)
+            # MuSiQue full contains answerable and deliberately unanswerable variants
+            # of the SAME question ID. Only answerable records define complete gold.
+            if row.get('answerable') is not True:
+                continue
             gold = []
             for p in row.get("paragraphs", []):
                 if p.get("is_supporting"):

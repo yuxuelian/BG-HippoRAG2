@@ -2,11 +2,12 @@
 """Full structural audit plus reproducible stratified samples, without model calls."""
 import json,random,collections,hashlib
 from pathlib import Path
-from sef_data_common import load_jsonl,holdout_records,text_hash,format_sef_input,has_answer_leakage
+from sef_data_common import load_jsonl,holdout_records,text_hash,format_sef_input,has_answer_leakage,iter_records
 
 
 def audit(root):
  root=Path(root);hold=holdout_records(Path('experiment/shared/00_1000_query'));out={};sets={};samples=[]
+ musique_gold={q['question_id']:{text_hash(c) for c in q['gold_contexts']} for q in iter_records(Path('/home/kaibo/ba-rag-paper/original_dataset'),'musique')}
  for split,expected in [('train',54000),('validation',6000)]:
   rows=load_jsonl(root/'pairs'/f'{split}.jsonl');queries=load_jsonl(root/'splits'/f'{split}_queries.jsonl');byq=collections.defaultdict(list)
   source={(q['dataset'],q['question_id']):q for q in queries};counts=collections.Counter();hops=collections.Counter()
@@ -21,7 +22,9 @@ def audit(root):
    byq[key].append(r);counts[(r['dataset'],r['label'])]+=1
    if r['dataset']=='musique':hops[r['hop']]+=1
   for key,items in byq.items():
-   gold={text_hash(c) for c in source[key]['gold_contexts']};pos=[r for r in items if r['label']==1];neg=[r for r in items if r['label']==0]
+   gold={text_hash(c) for c in source[key]['gold_contexts']}
+   if key[0]=='musique':assert gold==musique_gold[key[1]] and len(gold)==int(key[1][0])
+   pos=[r for r in items if r['label']==1];neg=[r for r in items if r['label']==0]
    assert len(pos)==len(neg)==len(gold) and {r['context_hash'] for r in pos}==gold
    assert len({r['context_hash'] for r in neg})==len(neg)
    titles={c.split('\n',1)[0].casefold().strip() for c in source[key]['gold_contexts']}
