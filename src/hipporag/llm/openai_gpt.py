@@ -32,6 +32,11 @@ def _validate_azure_request_model(global_config, request_model_name, params) -> 
 def cache_response(func):
     @functools.wraps(func)
     def wrapper(self, *args, **kwargs):
+        # Client-only retry control: never forward to the provider or alter its generation parameters.
+        bypass_cache = kwargs.pop("bypass_cache", False)
+        if bypass_cache:
+            message, metadata = func(self, *args, **kwargs)
+            return message, metadata, False
         global_config = getattr(self, "global_config", None)
         request_model_name = getattr(self, "request_model_name", None)
         # get messages from args or kwargs

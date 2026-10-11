@@ -105,7 +105,7 @@ def main():
         if not rag.ready_to_retrieve: rag.prepare_retrieval_objects()
         if pending and not snapshot_dir: rag.get_query_embeddings([x['question'] for x in pending])
         pm=PromptTemplateManager(role_mapping={'system':'system','user':'user','assistant':'assistant'});pname=a.dataset if pm.is_template_name_valid(name=f'rag_qa_{a.dataset}') else 'musique'
-        def one(item):
+        def one(item, bypass_qa_cache=False, attempt=0):
             total=time.perf_counter(); native_k=20 if not dcd_enabled else int(dcd_spec['graph_top_k'])
             graph_time=0.;candidate_keys=[];candidate_ids=[];candidate_scores=[];graph=[]
             if not snapshot_dir:
@@ -145,19 +145,26 @@ def main():
             ctx=[rag.chunk_embedding_store.get_row(k)['content'] for k in merged]
             prompt=''.join(f'Wikipedia Title: {p}\n\n' for p in ctx)+f'Question: {item["question"]}\nAnswer: '
             msg=[{'role':'system','content':'Answer the question using the supplied context. Return only Answer: followed by a concise answer. Do not provide reasoning, analysis, explanations, or a thinking trace.'},{'role':'user','content':prompt}]
-            t=time.perf_counter();resp,meta,hit=rag.qa_llm.infer(msg);qa_time=time.perf_counter()-t
-            ans,answer_protocol=extract_final_answer(resp,meta)
+            t=time.perf_counter();resp,meta,hit=rag.qa_llm.infer(msg,bypass_cache=bypass_qa_cache);qa_time=time.perf_counter()-t
+            try:
+                ans,answer_protocol=extract_final_answer(resp,meta)
+            except ValueError as exc:
+                diagnostic_dir=out/'invalid_qa_responses';diagnostic_dir.mkdir(exist_ok=True)
+                atomic_json(diagnostic_dir/f'{item["id"]}-attempt-{attempt}.json',{'query_id':item['id'],'response':resp,'metadata':meta,'cache_hit':bool(hit),'error':str(exc),'runtime_gold_access':'none'})
+                raise ValueError(f'Invalid QA response (attempt {attempt}, cache_hit={hit}): {exc}') from exc
             return {'query_id':item['id'],'question':item['question'],'status':'completed','answer':ans,'config':{'qa_model':gen['chat_model'],'dense_reranker_model':rr['reranker_model'],'dcd_enabled':dcd_enabled,'sef_enabled':sef_enabled,'context_max_passages':20},'base_mode':'graph_ppr','candidate_doc_ids':candidate_ids,'candidate_doc_scores':candidate_scores,'candidate_passage_keys':candidate_keys,'graph_top10_passage_keys':graph if dcd_enabled else [],'dense_candidate_top30_passage_keys':dense,'dense_candidate_top30_scores':dense_scores[:len(dense)].tolist() if hasattr(dense_scores,'tolist') else list(dense_scores),'dense_rerank_top10_passage_keys':dense10,'candidate_snapshot_reused':bool(snapshot_dir),'cost_scope':'context_filter_qa_replay' if snapshot_dir else 'end_to_end','sef_empty_context_fallback':sef_fallback,'merged_passage_keys':pre_filter,'sef_filtered_passage_keys':merged,'final_context_passage_keys':merged,'pre_filter_context_count':len(pre_filter),'post_filter_context_count':len(merged),'filtered_context_count':len(pre_filter)-len(merged),'sef_scores':sef_scores,'context_count':len(ctx),'context_characters':sum(len(x) for x in ctx),'estimated_context_tokens':sum(len(x) for x in ctx)//4,'rerank':{'dense_reranker_usage':dense_usage},'qa':{'metadata':meta or {},'cache_hit':bool(hit),'answer_protocol':answer_protocol,'qa_calls':int(not hit),'qa_seconds':qa_time},'cost':{'llm_calls_total':1,'fact_rerank_calls':'included_in_retrieve','qa_calls':1,'dense_reranker_calls':int(dense_usage.get('calls',0)),'qa_cache_hits':int(bool(hit)),'llm_metadata':{'qa':meta or {},'dense_reranker':dense_usage.get('metadata',{})}},'runtime':{'total_seconds':time.perf_counter()-total,'graph_retrieval_seconds':graph_time,'dense_retrieval_seconds':dense_time,'dense_rerank_seconds':rerank_time,'qa_seconds':qa_time}}
         def execute(item):
-            last_error=None
+            last_error=None; bypass_qa_cache=False
             for attempt in range(a.max_query_retries + 1):
                 try:
-                    row=one(item);row['runtime']['query_attempts']=attempt+1;atomic_json(results/f"{item['id']}.json",row)
+                    row=one(item,bypass_qa_cache=bypass_qa_cache,attempt=attempt);row['runtime']['query_attempts']=attempt+1;atomic_json(results/f"{item['id']}.json",row)
                     failed_path=failed/f"{item['id']}.json"
                     if failed_path.exists(): failed_path.unlink()
                     return item['id'],True,None
                 except Exception as exc:
                     last_error=exc
+                    if isinstance(exc,ValueError) and str(exc).startswith('Invalid QA response'):
+                        bypass_qa_cache=True
                     if attempt < a.max_query_retries:
                         delay=a.retry_backoff_seconds*(2**attempt)
                         print(f'retry query_id={item["id"]} attempt={attempt+1}/{a.max_query_retries} sleep={delay:.1f}s error={exc!r}',flush=True)
