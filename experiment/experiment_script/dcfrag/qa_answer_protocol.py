@@ -11,6 +11,14 @@ def extract_final_answer(response, metadata):
     finish_reason = (metadata or {}).get('finish_reason')
     if finish_reason in ('length', 'max_tokens', 'content_filter'):
         raise ValueError(f'QA response did not finish normally: {finish_reason}')
+    if finish_reason == 'stop' and '\n' in text:
+        # Compatibility extraction: use only an explicit final standalone field,
+        # never infer an answer from the preceding explanation/reasoning.
+        matches = list(re.finditer(r'(?:^|\n)\s*Answer:\s*([^\n]+)\s*\Z', text))
+        if matches:
+            answer = matches[-1].group(1).strip()
+            if answer and len(answer.split()) <= 40 and len(answer) <= 512 and '<' not in answer:
+                return answer, 'explicit_final_answer_field_after_noncompliant_preamble'
     if re.search(r'<\s*/?\s*think\b|<\s*analysis\b|(?:^|\n)\s*(?:Thought|Analysis|Reasoning)\s*:', text, re.I):
         raise ValueError('QA response contains reasoning rather than final-answer-only output')
     if text.startswith('Answer:'):
