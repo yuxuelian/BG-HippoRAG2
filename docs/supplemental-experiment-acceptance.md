@@ -55,6 +55,21 @@ Offline10000-resample paired bootstrap (seed42), unadjusted descriptive95% inter
 
 All six SEF smoke100 groups (three datasets x Native/DCD) have zero empty selections. Therefore fallback-disabled would use identical contexts on all600existing instances; no extra QA was run solely to test that inactive mechanism. This does not establish no-fallback safety outside this sample. Main full continued into2Wiki Native20-SEF during this pass; no service reset or second index load performed.
 
+## Concurrent offline full audit
+
+While main queue continued2Wiki DCD-All,12003was not listening (SEF not required by this arm). No extra BERT service or index was started. HotpotQA full paired statistics were recomputed over1000canonical items in each of4arms with exact candidate equality for SEF pairs, no missing/extra/failed IDs. Source: v3 full/paper-acceptance-v1/hotpotqa-full-paired/summary.json. SEF Native-pair error analyses completed for both HotpotQA and2Wiki under paper-acceptance-v1/sef-native/.
+
+| HotpotQA full arm | EM | F1 | Mean context count |
+|---|---:|---:|---:|
+| Native20 | .600 | .744764 |20.000|
+| Native20+SEF | .596 | .735515 |7.479|
+| DCD-All | .593 | .737113 |14.202|
+| DCD+SEF | .583 | .724879 |6.571|
+
+10000-resample unadjusted paired95% intervals (seed42): Native+SEF minus Native F1=-.009248,CI[-.022964,.003977]; DCD+SEF minus DCD F1=-.012234,CI[-.025973,.002018]; DCD+SEF minus Native F1=-.019885,CI[-.035699,-.004532]. These are single-dataset descriptive results, not the final three-dataset multiplicity-controlled analysis. Do not claim quality improvement, significance across the whole study or noninferiority. All HotpotQA1000SEF selections nonempty.
+
+2Wiki completed Native pair: F1 .636674->.634576, EM .553->.556, context20->9.807. Other2Wiki arms pending, so no full2x2aggregate is reported. Context/token reduction is supported, but replay latency must not be interpreted as end-to-end speedup. This pass made0new model calls.
+
 ## Not yet executed
 
 - Live DCD sensitivity: would load another dataset index while current full run is active. Deferred to sequential resource-safe execution.
