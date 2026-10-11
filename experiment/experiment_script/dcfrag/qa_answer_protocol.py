@@ -23,6 +23,10 @@ def extract_final_answer(response, metadata):
         raise ValueError('QA response contains reasoning rather than final-answer-only output')
     if text.startswith('Answer:'):
         answer = text[len('Answer:'):].strip()
+        if not answer:
+            raise ValueError('QA response has an empty explicit answer')
+        if '\n' in answer or len(answer.split()) > 40 or len(answer) > 512:
+            return answer, 'explicit_answer_with_format_violation'
         protocol = 'explicit_answer_prefix'
     else:
         # The user prompt already supplies Answer:. Its direct continuation is
