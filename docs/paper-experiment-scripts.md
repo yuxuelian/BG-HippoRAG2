@@ -52,11 +52,28 @@ $PY experiment/experiment_script/dcfrag/benchmark_sef_runtime.py --snapshot-dir 
 
 Validation: six synthetic tests passed; sensitivity dry plan printed all six variants and 400 reranker calls for100queries; benchmark dry plan resolved1404actual candidates across100queries. No model call was made in these checks. Live sensitivity and benchmarks remain unexecuted; default dry-run output is a plan, not completed experiment evidence.
 
+## Third implementation batch
+
+- `replay_sensitivity_qa.py`: one variant at a time, reads sensitivity snapshots and exact read-only corpus/index TEXT fields, generates QA only when `--execute` is supplied. Output compatible with `score_end_to_end_full.py`; no Gold runtime; config, question and ordered candidate sequences fingerprinted for resume. No candidate reranking or retrieval is repeated. Timings are QA replay, not full retrieval latency.
+- `SEF/ft_script/09_build_random_negative_control.py`: deterministic random context-occurrence negatives matched to all v3 positive rows/query split/pair IDs/hop quotas. Same train context pool and exclusions (512 tokens, own gold/title, answer/alias, near duplicate). No model calls. Fails if negatives cannot be filled without changing query groups. New output only.
+- `SEF/ft_script/10_plan_negative_strategy_training.py`: verifies identical positive rows and query/label/ID inventories, publishes dense/random configs with same initial BERT, training loss and recall-constrained selection objective. Never starts training automatically.
+
+```bash
+# Dry QA replay plan (without --execute):
+$PY experiment/experiment_script/dcfrag/replay_sensitivity_qa.py --dataset two_wiki --snapshot-dir /tmp/sensitivity-new --variant native10-raw50-dense10 --output /tmp/sensitivity-qa-new
+
+# Offline random-control data generation; no model inference:
+python SEF/ft_script/09_build_random_negative_control.py --source SEF/dataset/versions/v3 --output SEF/dataset/controls/v3-random-negatives-seed43
+python SEF/ft_script/10_plan_negative_strategy_training.py --random-root SEF/dataset/controls/v3-random-negatives-seed43/pairs --output /tmp/sef-negative-strategy-configs
+```
+
+Eight synthetic tests passed. QA replay dry plan checked using a temporary variant schema built from existing successful100-query snapshots; no model calls or permanent runtime artifacts. Full random dataset construction and control training have NOT been executed.
+
 ## Remaining work
 
-1. Sensitivity QA replay for answer-side F1 trends; current collector/scorer is retrieval-only.
+1. Execute and audit sensitivity/competitive controls under registered gates and frozen configs. Script implementation does not fill unexecuted paper cells.
 2. Truly matched end-to-end latency benchmark and cold-load timing. HTTP warm filtering measurements cannot fill an end-to-end speedup claim.
-3. Negative strategy dataset/train variants only if the manuscript retains that comparison claim.
+3. Audit generated random negatives and explicitly launch matched training arms only if the manuscript keeps the negative-strategy claim.
 4. Supply evidence-backed mappings for each baseline manifest and resolve unknown prompt/model revisions before claiming comparability.
 
 ## Caveats
