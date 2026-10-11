@@ -27,6 +27,13 @@ def main():
   report('auditing_dataset')
   subprocess.run(['/home/kaibo/miniconda3/bin/python',str(ROOT/'SEF/ft_script/06_audit_v3.py'),'--root',str(root)],cwd=ROOT,check=True)
   audit=json.loads((root/'audit.json').read_text());assert audit['status']=='passed'
+  # Structural checks alone cannot certify the semantic quality of weak negatives.
+  # Require a durable sampled-data review before automatically spending training compute.
+  review_path=root/'sample-quality-review.json'
+  while not review_path.exists():
+   report('waiting_for_sample_quality_review',samples=str(root/'audit-samples.jsonl'));time.sleep(30)
+  review=json.loads(review_path.read_text())
+  if review.get('decision')!='approve_training':raise RuntimeError('Sample review did not approve training')
   # Make v3 self-contained before v2 deletion; do not hardlink a mutable Lite DB.
   dst=root/'gold_context_index';source=ROOT/'SEF/dataset/versions/v2/gold_context_index'
   if not dst.exists():
