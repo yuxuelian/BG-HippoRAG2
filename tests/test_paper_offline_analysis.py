@@ -9,6 +9,7 @@ import numpy as np
 from run_candidate_processing_controls import rrf_order
 from run_dcd_sensitivity import merge_variant,VARIANTS
 from audit_baseline_comparability import flatten
+from run_sef_fallback_control import choose_keys
 
 
 def test_dcd_same_snapshot_and_sources():
@@ -46,6 +47,13 @@ def test_sensitivity_uses_real_windows_and_quotas():
 
 def test_manifest_flatten_explicit_paths():
     assert flatten({'model':{'qa':'bert'},'budget':20})=={'model.qa':'bert','budget':20}
+
+
+def test_fallback_control_allows_question_only_without_inventing_evidence():
+    row={'sef_scores':[{'passage_key':'a','label':0,'probability':.1},{'passage_key':'b','label':0,'probability':.15}]}
+    assert choose_keys(row,False)==[] and choose_keys(row,True)==['b']
+    row['sef_scores'][0]['label']=1
+    assert choose_keys(row,False)==['a'] and choose_keys(row,True)==['a']
 
 
 def test_paired_stats():

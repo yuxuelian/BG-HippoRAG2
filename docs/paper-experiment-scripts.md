@@ -69,12 +69,28 @@ python SEF/ft_script/10_plan_negative_strategy_training.py --random-root SEF/dat
 
 Eight synthetic tests passed. QA replay dry plan checked using a temporary variant schema built from existing successful100-query snapshots; no model calls or permanent runtime artifacts. Full random dataset construction and control training have NOT been executed.
 
+## Fourth implementation batch
+
+- `benchmark_pipeline.py`: complete live retrieval/filter/QA comparison via unchanged main runner, four arms, independent fresh output/cache directories; wall clock includes subprocess/index initialization. Captures SEF service state before/after, completion/failure and cache hits. `--sef-state cold|warm` validates ONLY SEF initial loaded state; it never resets another job's service. Cold timing includes first load and queueing, not an isolated pure model-load latency estimate. Independent retrieval is suitable for cost measurement but not strict paired quality attribution. Main runner output ownership restrictions still apply: output must remain in its experiment workspace.
+- `run_sef_fallback_control.py`: reads saved SEF labels/probabilities; enabled retains highest-probability context for empty selection, disabled produces an actual question-only empty-context prompt. No inference/Gold required to choose contexts; only explicit execution generates QA. Use fresh output and offline scorer. This control is not a reranker or artificial Top-K policy. If empty-selection count is zero, there is no mechanism difference and a new generation comparison is not necessary.
+- `SEF/ft_script/11_run_negative_strategy_training.py`: explicit, sequential CUDA0 dense/random training queue, checks matched positives/query split and identical training+selection policies. Requires >=10GiB free GPU headroom; never stops unrelated jobs. Calls existing trainer, collects selected checkpoint metrics into comparison.json. Uses validation-constrained selection, not a test estimate.
+
+```bash
+# Plans only; --execute triggers model calls/train.
+$PY experiment/experiment_script/dcfrag/benchmark_pipeline.py --dataset two_wiki --limit 10 --output "$R/latency-new" --sef-state as-is
+$PY experiment/experiment_script/dcfrag/run_sef_fallback_control.py --sef-snapshot-dir "$R/smoke-100/dcd-sef/hotpotqa" --fallback disabled --output "$R/fallback-disabled-new"
+python SEF/ft_script/11_run_negative_strategy_training.py --config-dir /tmp/sef-negative-strategy-configs --output SEF/outputs/negative-control-queue-new
+```
+
+Nine synthetic tests passed; complete-pipeline dry plan reports40QA calls for10queriesx4arms; fallback dry plan on real HotpotQA smoke100 reports0empty cases. No new model calls, training, service reset or running full-script change occurred. These new entry points need live protocol/endpoint and recovery validation before being described as fully accepted experiment tools.
+
 ## Remaining work
 
-1. Execute and audit sensitivity/competitive controls under registered gates and frozen configs. Script implementation does not fill unexecuted paper cells.
-2. Truly matched end-to-end latency benchmark and cold-load timing. HTTP warm filtering measurements cannot fill an end-to-end speedup claim.
-3. Audit generated random negatives and explicitly launch matched training arms only if the manuscript keeps the negative-strategy claim.
-4. Supply evidence-backed mappings for each baseline manifest and resolve unknown prompt/model revisions before claiming comparability.
+1. Execute and audit all supplemental experiments under registered gates/frozen configs. Script implementation does not fill unexecuted paper cells.
+2. Benchmark SEF cold/warm conditions on a dedicated service. Current before/after accounting cannot isolate unrelated clients, pure load time or OS/LLM-cache coldness; do not claim these measurements.
+3. Audit random-control data before launching matched training. Failed queues need per-arm recovery from existing trainer step checkpoints; do not overwrite prior output or implicitly retrain completed arms.
+4. Supply evidence-backed mappings for baseline identities and resolve unknown prompt/model revisions before claiming comparability.
+5. Model-control scripts currently use fresh outputs; their live failure recovery/complete token accounting needs acceptance testing. Full production pipeline already has its own resumable item recovery.
 
 ## Caveats
 
