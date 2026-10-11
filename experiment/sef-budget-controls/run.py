@@ -124,6 +124,7 @@ def main():
     p.add_argument('--limit', type=int, choices=(1, 10, 100, 1000), default=1)
     p.add_argument('--workers', type=int, default=5)
     p.add_argument('--output', type=Path, required=True)
+    p.add_argument('--reuse-dir', type=Path, help='Read-only compatible smoke prefix; successful items reused without QA')
     p.add_argument('--execute', action='store_true')
     a = p.parse_args()
     if a.workers < 1: raise ValueError('Invalid workers')
@@ -161,6 +162,29 @@ def main():
         else: pending.append(row)
     if (output/'run-contract.json').exists() and json.loads((output/'run-contract.json').read_text())['fingerprint'] != fingerprint:
         raise ValueError('Incompatible output contract')
+    reusable = []
+    if a.reuse_dir:
+        old_identity = json.loads((a.reuse_dir/'identity.json').read_text())
+        # Limit and source directory may differ between closed smoke and full snapshots;
+        # actual index, candidate/question order, selected text and generation must match.
+        for key in ('dataset', 'family', 'mode', 'generation', 'system_prompt', 'index_fingerprint', 'parser_sha256'):
+            if old_identity[key] != identity[key]: raise ValueError(f'Incompatible reuse {key}')
+        if old_identity['limit'] > a.limit or old_identity['inputs'] != identity['inputs'][:old_identity['limit']]:
+            raise ValueError('Incompatible canonical smoke prefix')
+        prefix_keys = {k for row in old_identity['inputs'] for k in row['pool']}
+        if digest({k: contexts[k] for k in prefix_keys}) != old_identity['text_sha256']:
+            raise ValueError('Reused prefix text mismatch')
+        needed_pending = {r['query_id'] for r in pending}
+        old_contract = json.loads((a.reuse_dir/'run-contract.json').read_text())
+        for item in old_identity['inputs']:
+            path = a.reuse_dir/'results'/f'{item["query_id"]}.json'
+            if path.exists() and item['query_id'] in needed_pending:
+                previous = json.loads(path.read_text())
+                if previous.get('status') != 'completed' or previous.get('fingerprint') != old_contract['fingerprint'] or previous.get('query_id') != item['query_id']:
+                    raise ValueError('Invalid prefix success')
+                reusable.append(previous)
+        reused_ids = {r['query_id'] for r in reusable}
+        pending = [r for r in pending if r['query_id'] not in reused_ids]
     print(json.dumps({'requested': a.limit, 'reused': a.limit-len(pending), 'new_qa_calls': len(pending), 'new_sef_calls': 0,
                       'output': str(output), 'family': a.family, 'mode': a.mode, 'count_from_sef': a.mode == 'matched',
                       'cost_scope': 'QA replay only; inherited retrieval/SEF costs excluded, never claim zero upstream cost'}, indent=2))
@@ -175,6 +199,16 @@ def main():
            'source_snapshot': str(a.source_dir.resolve()), 'sef_reference': str(a.sef_dir.resolve()) if a.sef_dir else None,
            'runtime_gold_access': 'none', 'cost_scope': 'budget_control_qa_replay', 'model_revision': 'unverified; /models checks name only'})
     atomic(output/'generation-config.json', gen)
+    for previous in reusable:
+        qid = previous['query_id']
+        source_item = next(r for r in inputs if r['query_id'] == qid)
+        # Verify selected prompt text identity from the previously saved raw request
+        # identity through the same immutable sealed index (no corpus substitution).
+        previous.update({'fingerprint': fingerprint, 'reused_from': str(a.reuse_dir.resolve()),
+                         'reused_original_fingerprint': old_contract['fingerprint']})
+        if previous['final_context_passage_keys'] != source_item['selected']:
+            raise ValueError('Reused final context mismatch')
+        atomic(output/'results'/f'{qid}.json', previous)
     def one(row):
         qid = row['query_id'];start = time.perf_counter()
         try:
