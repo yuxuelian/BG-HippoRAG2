@@ -8,10 +8,10 @@ modules:
   sef:
     enabled: false
     endpoint: http://127.0.0.1:12003
-    # Validation-selected intermediate checkpoint: update step 4200 (F1=0.8936, AUROC=0.9511).
-    checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/bert-base-uncased-v2-xml-sef-6epoch-seed42-step280/checkpoint-step-00004200
-    # Keep probability >= 0.3; delete only probability < 0.3.
-    threshold: 0.3
+    # v3 step2520: at fixed threshold0.2, validation positive recall98%, weak-negative deletion72.07%.
+    checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/bert-base-uncased-v3-hopbalanced-recall-seed42/checkpoint-step-00002520
+    # User-fixed deployment threshold, not tuned on runtime evaluation Gold.
+    threshold: 0.2
     timeout_seconds: 30
     input_format: "<question>{question}</question><context>{context}</context>"
     empty_context_fallback: top_probability_one
