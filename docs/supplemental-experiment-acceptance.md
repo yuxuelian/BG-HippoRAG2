@@ -37,6 +37,24 @@ Evidence-set invariance holds by construction; ordering can change prefix@k but 
 
 Random-negative control full audit passed on54k/6k rows: exact positive rows and query/label/ID inventory preserved, max512, per-query1:1, own-gold/title/answer/near-duplicate exclusions, hop quotas unchanged, holdout exclusion and split disjointness. Negative semantic irrelevance is still a weak-label assumption. Audit: `SEF/dataset/controls/v3-random-negatives-seed43/audit.json`.
 
+## 2Wiki and MuSiQue live acceptance
+
+Canonical smoke1 then smoke10 executed for All/RRF/BGE on both datasets: all66QA requests completed;22reranker calls,failed0. Same-set permutation checks passed. 2Wiki BGE lost one query (Tony Iob -> Hilary Thayer Hamann; query a96f0a34087911ebbd67ac1f6bf848b6), EM/F1 .8->.7. No defensible implementation repair established; hold that branch before100, do not tune order on Gold. Full per-item ranks/evidence diagnosis saved as `two-wiki-bge-smoke10-diagnosis.json` in supplemental root.
+
+Other branches completed100/100 each,failed0 (500QA/100reranker calls):
+
+| Dataset | Mode | EM | Token-F1 | Evidence Recall | FCR |
+|---|---|---:|---:|---:|---:|
+| 2Wiki | All | .57 | .641196 | .9575 | .88 |
+| 2Wiki | RRF | .60 | .671000 | .9575 | .88 |
+| MuSiQue | All | .25 | .375217 | .726667 | .42 |
+| MuSiQue | RRF | .29 | .408097 | .726667 | .42 |
+| MuSiQue | BGE-order | .29 | .405197 | .726667 | .42 |
+
+Offline10000-resample paired bootstrap (seed42), unadjusted descriptive95% intervals of F1 delta: 2Wiki RRF[-.014921,.078695], MuSiQue RRF[-.001345,.073890], MuSiQue BGE[-.012580,.075734]. These include0; do not claim significance or noninferiority. Hotpot BGE interval[-.060667,-.007000] is unadjusted, not a familywise conclusion. Combined audited metrics and CI sources: supplemental root/controls-summary.json.
+
+All six SEF smoke100 groups (three datasets x Native/DCD) have zero empty selections. Therefore fallback-disabled would use identical contexts on all600existing instances; no extra QA was run solely to test that inactive mechanism. This does not establish no-fallback safety outside this sample. Main full continued into2Wiki Native20-SEF during this pass; no service reset or second index load performed.
+
 ## Not yet executed
 
 - Live DCD sensitivity: would load another dataset index while current full run is active. Deferred to sequential resource-safe execution.
