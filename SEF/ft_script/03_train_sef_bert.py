@@ -87,8 +87,12 @@ class PairDataset(Dataset):
 
 def make_collator(tokenizer, max_length: int):
     def collate(rows: list[dict[str, Any]]) -> dict[str, torch.Tensor]:
-        encoded = tokenizer([row["input_text"] for row in rows], padding=True, truncation=True,
-                            max_length=max_length, return_tensors="pt")
+        # Dataset preparation must enforce the token budget; never silently
+        # truncate support evidence or XML closing tags during training.
+        encoded = tokenizer([row["input_text"] for row in rows], padding=True, truncation=False,
+                            return_tensors="pt")
+        if encoded['input_ids'].shape[1] > max_length:
+            raise ValueError(f'Dataset contains input longer than {max_length} tokens; rebuild instead of truncating')
         encoded["labels"] = torch.tensor([row["label"] for row in rows], dtype=torch.long)
         return encoded
     return collate

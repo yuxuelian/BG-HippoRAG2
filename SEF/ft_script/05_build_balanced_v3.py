@@ -19,6 +19,7 @@ from sef_data_common import DATASET_ORDER, format_sef_input, has_answer_leakage,
 
 
 from negative_quality import rejection_reason
+from sef_input_length import InputLength
 
 
 def title(text):
@@ -32,6 +33,7 @@ def main():
     p.add_argument('--bge-config',type=Path,default=Path(__file__).with_name('bge_m3_config.yaml'))
     p.add_argument('--seed',type=int,default=43)
     a=p.parse_args();a.output.mkdir(parents=True,exist_ok=True)
+    length_guard=InputLength()
     hold=holdout_records(Path('experiment/shared/00_1000_query'))
     source_index=a.source/'gold_context_index'
     index_manifest=json.loads((source_index/'manifest.json').read_text())
@@ -42,6 +44,8 @@ def main():
             'hop_balance_unit':'pair_count','train_hop_pairs':{'2':6000,'3':6000,'4':6000},'validation_hop_pairs':{'2':664,'3':672,'4':664},
             'negative_policy':'dense weak negatives; exclude own complete gold, same titles/query, source train answer/aliases, near-duplicate gold via trigram containment >=0.6',
             'musique_gold_policy':'answerable=True source only; complete gold count must equal hop count',
+            'input_length_policy':{'max_tokens':512,'includes':'full XML and BERT CLS/SEP','truncation':False,'overlength_positive_action':'skip entire query','tokenizer_sha256':hashlib.sha256(length_guard.path.read_bytes()).hexdigest()},
+            'builder_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
             'index_manifest_sha256':hashlib.sha256((source_index/'manifest.json').read_bytes()).hexdigest(),'bge_config':bge}
     manifest_path=a.output/'build_config.json'
     if manifest_path.exists() and json.loads(manifest_path.read_text())!=config:raise ValueError('Resume config mismatch')
@@ -62,7 +66,7 @@ def main():
     all_selected={};audit={}
     for split in ('train','validation'):
         source_rows=load_jsonl(a.source/'splits'/f'{split}_queries.jsonl')
-        by_bucket=collections.defaultdict(list)
+        by_bucket=collections.defaultdict(list);preselection_rejections=collections.Counter()
         for q in source_rows:
             complete=original.get((q['dataset'],q['question_id']))
             if complete is None:continue
@@ -74,6 +78,8 @@ def main():
                 if c.strip():unique.setdefault(text_hash(c),c)
             q={**q,'gold_contexts':list(unique.values()),'question_hash':text_hash(q['question'])}
             if not q['gold_contexts']:continue
+            if any(not length_guard.fits(q['question'],c) for c in q['gold_contexts']):
+                preselection_rejections[f"{q['dataset']}:positive_group_over512"]+=1;continue
             bucket=q['dataset'] if q['dataset']!='musique' else 'musique-'+q['question_id'][0]
             by_bucket[bucket].append(q)
         budgets={'hotpotqa':9000 if split=='train' else 1000,'two_wiki':9000 if split=='train' else 1000}
@@ -109,6 +115,8 @@ def main():
                                 for hit in hits:
                                     source=contexts[str(hit['id'])];h=source['context_hash']
                                     if h in excluded or h in seen or title(source['context']) in titles or (source['dataset']==q['dataset'] and source['question_id']==q['question_id']):continue
+                                    if not length_guard.fits(q['question'],source['context']):
+                                        failures['negative_over512']+=1;continue
                                     reason=rejection_reason(source['context'],q['gold_contexts'],q['answer_aliases'])
                                     if reason:
                                         failures[reason]+=1;continue
@@ -119,6 +127,7 @@ def main():
                             group={**q,'negatives':neg,'bucket':bucket};done[key]=group
                             log.write(json.dumps(group,ensure_ascii=False)+'\n')
                         if len(group['negatives'])!=m:raise ValueError('Journal violates complete query grouping')
+                        if any(not length_guard.fits(q['question'],c) for c in q['gold_contexts']) or any(not length_guard.fits(q['question'],n['context']) for n in group['negatives']):raise ValueError('Journal contains overlength input; cannot resume incompatible data')
                         selected.append(group);remaining-=m
                     log.flush();os.fsync(log.fileno())
                     print(f'{split} {bucket}: positive pairs {target-remaining}/{target}',flush=True)
@@ -130,6 +139,8 @@ def main():
                     c=item['context'];row={'pair_id':f"{q['dataset']}/{q['question_id']}/{label}/{i}",'dataset':q['dataset'],'question_id':q['question_id'],'question_hash':q['question_hash'],'split':split,'query':q['question'],'context':c,'context_hash':text_hash(c),'input_text':format_sef_input(q['question'],c),'label':label}
                     if q['dataset']=='musique':row['hop']=int(q['question_id'][0])
                     if label==0:row.update({'negative_source_context_id':item['source_context_id'],'negative_source_dataset':item['source_dataset'],'negative_dense_score':item['score'],'label_semantics':'unannotated_non_gold_weak_negative'})
+                    row['input_tokens']=length_guard.text_length(row['input_text'])
+                    if row['input_tokens']>512:raise ValueError('Overlength input reached output')
                     pairs.append(row)
         pairs.sort(key=lambda x:stable_int(x['pair_id'],a.seed))
         pairdir=a.output/'pairs';write_jsonl(pairdir/f'{split}.jsonl',pairs)
@@ -138,7 +149,7 @@ def main():
         assert len(pairs)==(54000 if split=='train' else 6000)
         assert len({(x['dataset'],x['question_id']) for x in selected})==len(selected)
         all_selected[split]={x['question_hash'] for x in selected}
-        audit[split]={'counts':{str(k):v for k,v in counts.items()},'queries':len(selected),'hop_pairs':dict(collections.Counter(x.get('hop') for x in pairs if x['dataset']=='musique')),'hop_queries':dict(collections.Counter(int(x['question_id'][0]) for x in selected if x['dataset']=='musique')),'mining_failures':dict(failures)}
+        audit[split]={'counts':{str(k):v for k,v in counts.items()},'queries':len(selected),'hop_pairs':dict(collections.Counter(x.get('hop') for x in pairs if x['dataset']=='musique')),'hop_queries':dict(collections.Counter(int(x['question_id'][0]) for x in selected if x['dataset']=='musique')),'mining_failures':dict(failures),'preselection_rejections':dict(preselection_rejections),'max_input_tokens':max(x['input_tokens'] for x in pairs)}
     assert not all_selected['train']&all_selected['validation']
     result={'version':'v3','status':'complete','configuration':config,'model_input_protocol':{'format':config['format'],'field':'input_text','labels':{'1':'current query gold context','0':'dense non-gold weak negative'}},'audit':audit,'assertions':{'complete_gold_groups':True,'query_positive_negative_equal':True,'holdout_question_ids_and_hashes_excluded':True,'train_validation_question_hashes_disjoint':True},'source_index_read_only_reuse':str(source_index.resolve())}
     (a.output/'pairs'/'manifest.json').write_text(json.dumps(result,indent=2))
