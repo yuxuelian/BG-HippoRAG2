@@ -5,6 +5,9 @@ from pathlib import Path
 from sef_data_common import load_jsonl,holdout_records,text_hash,format_sef_input,has_answer_leakage,iter_records
 
 
+from negative_quality import rejection_reason
+
+
 def audit(root):
  root=Path(root);hold=holdout_records(Path('experiment/shared/00_1000_query'));out={};sets={};samples=[]
  musique_gold={q['question_id']:{text_hash(c) for c in q['gold_contexts']} for q in iter_records(Path('/home/kaibo/ba-rag-paper/original_dataset'),'musique')}
@@ -27,6 +30,7 @@ def audit(root):
    pos=[r for r in items if r['label']==1];neg=[r for r in items if r['label']==0]
    assert len(pos)==len(neg)==len(gold) and {r['context_hash'] for r in pos}==gold
    assert len({r['context_hash'] for r in neg})==len(neg)
+   assert all(rejection_reason(r['context'],source[key]['gold_contexts'],source[key]['answer_aliases']) is None for r in neg)
    titles={c.split('\n',1)[0].casefold().strip() for c in source[key]['gold_contexts']}
    assert all(r['context_hash'] not in gold and r['context'].split('\n',1)[0].casefold().strip() not in titles for r in neg)
   assert all(counts[(ds,label)]==expected//6 for ds in ('hotpotqa','two_wiki','musique') for label in (0,1))

@@ -18,6 +18,9 @@ from pymilvus import MilvusClient
 from sef_data_common import DATASET_ORDER, format_sef_input, has_answer_leakage, holdout_records, load_jsonl, normalized_text, stable_int, text_hash, write_jsonl, iter_records
 
 
+from negative_quality import rejection_reason
+
+
 def title(text):
     return normalized_text(text.split('\n', 1)[0])
 
@@ -37,7 +40,7 @@ def main():
     if bge['model']!=index_manifest['embedding']['model'] or int(bge['dimension'])!=index_manifest['embedding']['dim']:raise ValueError('Embedding model mismatch')
     config={'source':str(a.source.resolve()),'seed':a.seed,'format':'<question>{question}</question><context>{context}</context>',
             'hop_balance_unit':'pair_count','train_hop_pairs':{'2':6000,'3':6000,'4':6000},'validation_hop_pairs':{'2':664,'3':672,'4':664},
-            'negative_policy':'dense non-gold weak labels; exclude all own COMPLETE answerable gold normalized texts, same gold titles, duplicates, same source query',
+            'negative_policy':'dense weak negatives; exclude own complete gold, same titles/query, source train answer/aliases, near-duplicate gold via trigram containment >=0.6',
             'musique_gold_policy':'answerable=True source only; complete gold count must equal hop count',
             'index_manifest_sha256':hashlib.sha256((source_index/'manifest.json').read_bytes()).hexdigest(),'bge_config':bge}
     manifest_path=a.output/'build_config.json'
@@ -47,17 +50,24 @@ def main():
     client=MilvusClient(uri=str(source_index/'gold_contexts.db'));collection=index_manifest['collection']
     # Preserve v2 question split membership but replace incomplete MuSiQue gold
     # from unanswerable variants with the original answerable record's full gold.
-    musique_gold={q['question_id']:q for q in iter_records(Path('/home/kaibo/ba-rag-paper/original_dataset'),'musique')}
+    raw_root=Path('/home/kaibo/ba-rag-paper/original_dataset')
+    needed={}
+    for split in ('train','validation'):
+        for q in load_jsonl(a.source/'splits'/f'{split}_queries.jsonl'):
+            needed[(q['dataset'],q['question_id'])]=True
+    original={}
+    for ds in DATASET_ORDER:
+        for q in iter_records(raw_root,ds):
+            if (ds,q['question_id']) in needed:original[(ds,q['question_id'])]=q
     all_selected={};audit={}
     for split in ('train','validation'):
         source_rows=load_jsonl(a.source/'splits'/f'{split}_queries.jsonl')
         by_bucket=collections.defaultdict(list)
         for q in source_rows:
-            if q['dataset']=='musique':
-                complete=musique_gold.get(q['question_id'])
-                if complete is None:continue
-                q={**q,**complete}
-                if len({text_hash(c) for c in q['gold_contexts']})!=int(q['question_id'][0]):continue
+            complete=original.get((q['dataset'],q['question_id']))
+            if complete is None:continue
+            q={**q,**complete}
+            if q['dataset']=='musique' and len({text_hash(c) for c in q['gold_contexts']})!=int(q['question_id'][0]):continue
             if f"{q['dataset']}:{q['question_id']}" in hold['ids'] or text_hash(q['question']) in hold['hashes'] or has_answer_leakage(q['question']):continue
             unique={}
             for c in q['gold_contexts']:
@@ -99,6 +109,9 @@ def main():
                                 for hit in hits:
                                     source=contexts[str(hit['id'])];h=source['context_hash']
                                     if h in excluded or h in seen or title(source['context']) in titles or (source['dataset']==q['dataset'] and source['question_id']==q['question_id']):continue
+                                    reason=rejection_reason(source['context'],q['gold_contexts'],q['answer_aliases'])
+                                    if reason:
+                                        failures[reason]+=1;continue
                                     seen.add(h);neg.append({'context':source['context'],'context_hash':h,'source_context_id':source['context_id'],'source_dataset':source['dataset'],'score':float(hit['distance'])})
                                     if len(neg)==m:break
                                 if len(neg)==m:break

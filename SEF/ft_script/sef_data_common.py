@@ -99,6 +99,7 @@ def iter_hotpotqa(root: Path) -> Iterable[dict[str, Any]]:
             gold = [p for t, p in zip(titles, passages) if t in support_titles and p.strip()]
             yield {
                 "dataset": "hotpotqa", "question_id": str(row["id"]), "question": row["question"],
+                "answer_aliases": [str(row['answer'])],
                 "gold_contexts": list(dict.fromkeys(gold)),
             }
 
@@ -114,6 +115,7 @@ def iter_two_wiki(root: Path) -> Iterable[dict[str, Any]]:
         gold = [by_title[t] for t in support_titles if t in by_title and by_title[t].strip()]
         yield {
             "dataset": "two_wiki", "question_id": str(row["_id"]), "question": row["question"],
+            "answer_aliases": [str(row['answer'])],
             "gold_contexts": list(dict.fromkeys(gold)),
         }
 
@@ -135,6 +137,7 @@ def iter_musique(root: Path) -> Iterable[dict[str, Any]]:
                         gold.append(text)
             yield {
                 "dataset": "musique", "question_id": str(row["id"]), "question": row["question"],
+                "answer_aliases": list(dict.fromkeys([str(row['answer'])] + list(row.get('answer_aliases') or []))),
                 "gold_contexts": list(dict.fromkeys(gold)),
             }
 
