@@ -21,8 +21,8 @@ def main():
  if any([s['passage_key'] for s in x['sef_scores']]!=x['merged_passage_keys'] for x in rows):raise ValueError('Score/order mismatch')
  print(json.dumps({'dataset':a.dataset,'n':len(rows),'limit':a.limit,'thresholds':a.thresholds,'new_qa_calls_max':len(rows)*len(a.thresholds),'sef_calls':0,'source':str(a.source_dir),'scope':'same stored probabilities/candidate order; only threshold selection+QA changes'},indent=2))
  if not a.execute:return
- if a.output.exists():raise FileExistsError('Fresh threshold output required')
- cfg=yaml.safe_load(a.config.read_text());gen=cfg['model']['generate_llm'];a.output.mkdir(parents=True)
+ if a.output.exists() and not a.output.is_dir():raise FileExistsError('Output is not a directory')
+ cfg=yaml.safe_load(a.config.read_text());gen=cfg['model']['generate_llm'];a.output.mkdir(parents=True,exist_ok=True)
  import pyarrow.parquet as pq
  needed={k for r in rows for k in r['merged_passage_keys']};texts={}
  for shard in (Path(contract['index_root'])/'chunk_embeddings').glob('*.parquet'):
@@ -32,7 +32,9 @@ def main():
  for tau in a.thresholds:
   root=a.output/f'tau-{tau:.2f}';(root/'results').mkdir(parents=True);(root/'failed').mkdir()
   fp=hashlib.sha256(json.dumps({'source':str(a.source_dir.resolve()),'threshold':tau,'config':gen,'ids':[x['query_id'] for x in rows]},sort_keys=True).encode()).hexdigest()
-  atomic(root/'run-contract.json',{**contract,'limit':a.limit,'threshold':tau,'fingerprint':fp,'workers':a.workers,'runtime_gold_access':'none','cost_scope':'threshold_qa_replay'})
+  cp=root/'run-contract.json'
+  if cp.exists() and json.loads(cp.read_text()).get('fingerprint')!=fp:raise ValueError('Incompatible existing threshold output')
+  atomic(cp,{**contract,'limit':a.limit,'threshold':tau,'fingerprint':fp,'workers':a.workers,'runtime_gold_access':'none','cost_scope':'threshold_qa_replay'})
   if a.reuse_root:
    prior=a.reuse_root/f'tau-{tau:.2f}';prior_contract=json.loads((prior/'run-contract.json').read_text())
    if prior_contract['threshold']!=tau or prior_contract['limit']>=a.limit or prior_contract['dataset']!=a.dataset:raise ValueError('Invalid reuse threshold/prefix/dataset')
