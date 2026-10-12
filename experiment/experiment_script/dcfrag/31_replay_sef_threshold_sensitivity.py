@@ -30,7 +30,7 @@ def main():
    if x['hash_id'] in needed:texts[x['hash_id']]=x['content']
  if needed!=set(texts):raise ValueError('Missing indexed text')
  for tau in a.thresholds:
-  root=a.output/f'tau-{tau:.2f}';(root/'results').mkdir(parents=True);(root/'failed').mkdir()
+  root=a.output/f'tau-{tau:.2f}';(root/'results').mkdir(parents=True,exist_ok=True);(root/'failed').mkdir(exist_ok=True)
   fp=hashlib.sha256(json.dumps({'source':str(a.source_dir.resolve()),'threshold':tau,'config':gen,'ids':[x['query_id'] for x in rows]},sort_keys=True).encode()).hexdigest()
   cp=root/'run-contract.json'
   if cp.exists() and json.loads(cp.read_text()).get('fingerprint')!=fp:raise ValueError('Incompatible existing threshold output')
@@ -47,7 +47,7 @@ def main():
     if old['final_context_passage_keys']!=expected:raise ValueError('Reused threshold selection mismatch')
     old['fingerprint']=fp;old['reused_from']=str(prior.resolve());atomic(root/'results'/f'{src["query_id"]}.json',old)
   def one(src):
-   q=src['query_id'];target=root/'results'/f'{q}.json'
+   q=src['query_id'];target=root/'results'/f'{q}.json';body=None
    if target.exists():
     old=json.loads(target.read_text())
     if old.get('fingerprint')==fp and old.get('status')=='completed':return
@@ -58,7 +58,7 @@ def main():
     ctx=[texts[k] for k in keys];prompt=''.join(f'Wikipedia Title: {x}\n\n' for x in ctx)+f'Question: {src["question"]}\nAnswer: '
     tick=time.perf_counter();resp=requests.post(gen['api_base'].rstrip('/')+'/chat/completions',json={'model':gen['chat_model'],'messages':[{'role':'system','content':'Answer the question using the supplied context. Return only Answer: followed by a concise answer. Do not provide reasoning, analysis, explanations, or a thinking trace.'},{'role':'user','content':prompt}],'temperature':gen['temperature'],'max_tokens':gen['max_tokens'],**gen['extra_body']},timeout=600);resp.raise_for_status();body=resp.json();ch=body['choices'][0];meta={**body.get('usage',{}),'finish_reason':ch['finish_reason']};ans,protocol=extract_final_answer(ch['message']['content'],meta)
     row={k:src[k] for k in ('query_id','question','candidate_passage_keys','merged_passage_keys','graph_top10_passage_keys','dense_candidate_top30_passage_keys','dense_rerank_top10_passage_keys') if k in src};row.update({'status':'completed','fingerprint':fp,'answer':ans,'config':{**src['config'],'sef_threshold':tau},'sef_scores':scores,'final_context_passage_keys':keys,'sef_empty_context_fallback':fallback,'pre_filter_context_count':len(scores),'post_filter_context_count':len(keys),'filtered_context_count':len(scores)-len(keys),'context_count':len(keys),'context_characters':sum(map(len,ctx)),'estimated_context_tokens':sum(map(len,ctx))//4,'qa':{'metadata':meta,'answer_protocol':protocol,'cache_hit':False},'cost':{'qa_calls':1,'dense_reranker_calls':0},'cost_scope':'threshold_qa_replay','runtime':{'total_seconds':time.perf_counter()-tick,'qa_seconds':time.perf_counter()-tick}});atomic(target,row)
-   except Exception as e:atomic(root/'failed'/f'{q}.json',{'query_id':q,'status':'failed','error':repr(e)})
+   except Exception as e:atomic(root/'failed'/f'{q}.json',{'query_id':q,'status':'failed','error':repr(e),'raw_response':body})
   with ThreadPoolExecutor(max_workers=a.workers) as ex:
    for i in range(0,len(rows),a.workers):list(ex.map(one,rows[i:i+a.workers]))
   n=len(list((root/'results').glob('*.json')))
