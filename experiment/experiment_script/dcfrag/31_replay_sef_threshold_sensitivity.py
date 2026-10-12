@@ -12,12 +12,14 @@ def atomic(p,x):
  t=p.with_suffix('.tmp');t.write_text(json.dumps(x,ensure_ascii=False,indent=2));t.replace(p)
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--dataset',choices=DATASETS,required=True);p.add_argument('--source-dir',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--thresholds',nargs='+',type=float,default=[.05,.1,.2,.3,.5]);p.add_argument('--workers',type=int,default=8);p.add_argument('--config',type=Path,default=ROOT/'experiment/shared/common_config/common_config.yaml');p.add_argument('--execute',action='store_true');a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--dataset',choices=DATASETS,required=True);p.add_argument('--source-dir',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--limit',type=int,choices=(1,10,100,1000),required=True);p.add_argument('--thresholds',nargs='+',type=float,default=[.05,.1,.2,.3,.5]);p.add_argument('--workers',type=int,default=8);p.add_argument('--config',type=Path,default=ROOT/'experiment/shared/common_config/common_config.yaml');p.add_argument('--execute',action='store_true');a=p.parse_args()
  if a.workers<1 or any(x<0 or x>1 for x in a.thresholds) or len(set(a.thresholds))!=len(a.thresholds):raise ValueError('Invalid thresholds/workers')
  rows,contract=read_results(a.source_dir)
+ if a.limit>len(rows):raise ValueError('Source does not contain requested complete prefix')
+ rows=rows[:a.limit]
  if contract['dataset']!=a.dataset or any(not x['config'].get('sef_enabled') for x in rows):raise ValueError('Expected complete SEF source snapshot')
  if any([s['passage_key'] for s in x['sef_scores']]!=x['merged_passage_keys'] for x in rows):raise ValueError('Score/order mismatch')
- print(json.dumps({'dataset':a.dataset,'n':len(rows),'thresholds':a.thresholds,'new_qa_calls_max':len(rows)*len(a.thresholds),'sef_calls':0,'source':str(a.source_dir),'scope':'same stored probabilities/candidate order; only threshold selection+QA changes'},indent=2))
+ print(json.dumps({'dataset':a.dataset,'n':len(rows),'limit':a.limit,'thresholds':a.thresholds,'new_qa_calls_max':len(rows)*len(a.thresholds),'sef_calls':0,'source':str(a.source_dir),'scope':'same stored probabilities/candidate order; only threshold selection+QA changes'},indent=2))
  if not a.execute:return
  if a.output.exists():raise FileExistsError('Fresh threshold output required')
  cfg=yaml.safe_load(a.config.read_text());gen=cfg['model']['generate_llm'];a.output.mkdir(parents=True)
@@ -30,7 +32,7 @@ def main():
  for tau in a.thresholds:
   root=a.output/f'tau-{tau:.2f}';(root/'results').mkdir(parents=True);(root/'failed').mkdir()
   fp=hashlib.sha256(json.dumps({'source':str(a.source_dir.resolve()),'threshold':tau,'config':gen,'ids':[x['query_id'] for x in rows]},sort_keys=True).encode()).hexdigest()
-  atomic(root/'run-contract.json',{**contract,'limit':len(rows),'threshold':tau,'fingerprint':fp,'workers':a.workers,'runtime_gold_access':'none','cost_scope':'threshold_qa_replay'})
+  atomic(root/'run-contract.json',{**contract,'limit':a.limit,'threshold':tau,'fingerprint':fp,'workers':a.workers,'runtime_gold_access':'none','cost_scope':'threshold_qa_replay'})
   def one(src):
    q=src['query_id'];target=root/'results'/f'{q}.json'
    if target.exists():return
