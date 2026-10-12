@@ -7,7 +7,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
-from run import ROOT, OWNER, atomic, owned_output
+from budget_control_runtime import ROOT, OWNER, SCRIPTS, atomic, owned_output
 
 
 def main():
@@ -43,12 +43,12 @@ def main():
                     if key in blocked: continue
                     run = output/f'smoke-{n}'/f'{family}-{mode}'/ds
                     run.mkdir(parents=True, exist_ok=True)
-                    cmd = [str(OWNER/'run.py'), '--dataset', ds, '--family', family, '--mode', mode,
+                    cmd = [str(SCRIPTS/'21_run_budget_control.py'), '--dataset', ds, '--family', family, '--mode', mode,
                            '--source-dir', str(a.source_root/'smoke-100'/source/ds), '--config', str(frozen),
                            '--limit', str(n), '--workers', str(a.workers), '--output', str(run), '--execute']
                     if mode in ('matched', 'sef'): cmd += ['--sef-dir', str(a.source_root/'smoke-100'/sef/ds)]
                     rc = call(cmd, run/'run.log')
-                    if rc == 0: rc = call([str(OWNER/'score.py'), '--dataset', ds, '--run-dir', str(run)], run/'score.log')
+                    if rc == 0: rc = call([str(SCRIPTS/'22_score_budget_control.py'), '--dataset', ds, '--run-dir', str(run)], run/'score.log')
                     if rc:
                         blocked.add(key); state['failed'].append({'stage': n, 'arm': key, 'log': str(run)})
                     else:
@@ -64,7 +64,7 @@ def main():
             after = output/'smoke-10'/f'{family}-sef'/ds
             target = output/'reports'/f'{ds}-{family}-matched-vs-sef.json'
             if not target.exists() and all((p/'offline-metrics.json').exists() for p in (base, after)):
-                rc = call([str(OWNER/'summarize.py'), '--before', str(base), '--after', str(after), '--output', str(target)], output/'summary.log')
+                rc = call([str(SCRIPTS/'23_summarize_budget_controls.py'), '--before', str(base), '--after', str(after), '--output', str(target)], output/'summary.log')
                 if rc: state['failed'].append({'stage': 'summary', 'arm': f'{family}/{ds}', 'log': str(output/'summary.log')})
     state['status'] = 'needs_quality_review' if not state['failed'] else 'partial_failure'
     atomic(output/'queue.json', state)

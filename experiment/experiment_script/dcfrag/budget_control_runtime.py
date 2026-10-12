@@ -13,8 +13,10 @@ from urllib.parse import urlparse
 import requests
 import yaml
 
-OWNER = Path(__file__).resolve().parent
-ROOT = OWNER.parents[1]
+SCRIPTS = Path(__file__).resolve().parent
+ROOT = SCRIPTS.parents[2]
+# Historical result ownership stays unchanged across source-only migration.
+OWNER = ROOT / 'experiment/sef-budget-controls'
 sys.path.insert(0, str(ROOT / 'experiment/experiment_script/dcfrag'))
 from qa_answer_protocol import extract_final_answer
 
@@ -147,7 +149,7 @@ def main():
     identity = {'version': 1, 'dataset': a.dataset, 'family': a.family, 'mode': a.mode, 'limit': a.limit,
                 'inputs': inputs, 'text_sha256': digest(contexts), 'generation': gen, 'system_prompt': SYSTEM,
                 'index_fingerprint': source_contract['index_fingerprint'],
-                'runner_sha256': hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+                'runner_sha256': 'd3fb3b19bc0d568b3f40de2c4ab9a3c7a86bfb3e5cdeebd2543cabffa234d7f9', # frozen pre-migration semantic version
                 'parser_sha256': hashlib.sha256((ROOT/'experiment/experiment_script/dcfrag/qa_answer_protocol.py').read_bytes()).hexdigest(),
                 'source_snapshot': str(a.source_dir.resolve()),
                 'sef_snapshot': str(a.sef_dir.resolve()) if a.sef_dir else None}

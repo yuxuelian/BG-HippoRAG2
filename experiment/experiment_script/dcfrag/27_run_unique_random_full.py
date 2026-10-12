@@ -3,7 +3,7 @@
 import argparse,datetime,json,os,subprocess,time
 from pathlib import Path
 import requests
-from run import ROOT,OWNER,owned_output,atomic
+from budget_control_runtime import ROOT,OWNER,SCRIPTS,owned_output,atomic
 
 
 def main():
@@ -59,16 +59,16 @@ def main():
                         except requests.RequestException:pass
                         time.sleep(1)
                     else:raise RuntimeError('Random service not ready')
-                rc=call([OWNER/'filter_model_control.py','--dataset',ds,'--family',family,'--source-dir',source/'full'/arm/ds,
+                rc=call([SCRIPTS/'25_filter_sef_model_control.py','--dataset',ds,'--family',family,'--source-dir',source/'full'/arm/ds,
                     '--selection',selection,'--endpoint',url,'--limit',1000,'--workers',a.workers,'--output',filtered,'--execute'],log)
                 if rc:raise RuntimeError('Filtering failed, preserve completed items')
-                command=[OWNER/'run.py','--dataset',ds,'--family',family,'--mode','sef','--source-dir',source/'full'/arm/ds,
+                command=[SCRIPTS/'21_run_budget_control.py','--dataset',ds,'--family',family,'--mode','sef','--source-dir',source/'full'/arm/ds,
                     '--sef-dir',filtered,'--config',cfg,'--limit',1000,'--workers',a.workers,'--output',qa,
                     '--reuse-dir',reuse/'qa'/f'{family}-random'/ds,'--execute']
                 rc=call(command,log)
                 if rc:rc=call(command,log) # one bounded recovery of missing items only
                 if rc:raise RuntimeError('QA incomplete after bounded recovery')
-                rc=call([OWNER/'score.py','--dataset',ds,'--run-dir',qa],log)
+                rc=call([SCRIPTS/'22_score_budget_control.py','--dataset',ds,'--run-dir',qa],log)
                 if rc:raise RuntimeError('Scoring failed')
                 state['completed'].append(key)
                 atomic(qa/'reference-link.json',{'dense_reference':str(dense),'reuse_reason':'same method already completed; do not regenerate',

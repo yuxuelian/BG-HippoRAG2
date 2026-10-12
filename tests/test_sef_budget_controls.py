@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORY = ROOT/'experiment/sef-budget-controls'
-spec = importlib.util.spec_from_file_location('budget_run', DIRECTORY/'run.py')
+spec = importlib.util.spec_from_file_location('budget_run', ROOT/'experiment/experiment_script/dcfrag/budget_control_runtime.py')
 budget = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(budget)
 

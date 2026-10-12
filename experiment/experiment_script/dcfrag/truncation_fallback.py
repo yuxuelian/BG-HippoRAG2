@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlparse
 import requests
-from run import atomic, owned_output
+from budget_control_runtime import atomic, owned_output
 
 SCHEMA = {'type': 'object', 'properties': {
     'answerable': {'type': 'boolean'},

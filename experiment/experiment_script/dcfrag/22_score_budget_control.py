@@ -4,7 +4,7 @@ import argparse
 import subprocess
 import sys
 from pathlib import Path
-from run import OWNER, ROOT, owned_output
+from budget_control_runtime import OWNER, ROOT, owned_output
 
 
 def main():

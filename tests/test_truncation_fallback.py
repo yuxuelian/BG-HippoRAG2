@@ -3,7 +3,7 @@ from pathlib import Path
 import sys
 import pytest
 
-folder=Path(__file__).resolve().parents[1]/'experiment/sef-budget-controls'
+folder=Path(__file__).resolve().parents[1]/'experiment/experiment_script/dcfrag'
 sys.path.insert(0,str(folder))
 spec=importlib.util.spec_from_file_location('fallback',folder/'truncation_fallback.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
