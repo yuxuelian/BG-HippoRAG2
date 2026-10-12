@@ -22,7 +22,7 @@ def merge_variant(native_rank,raw_dense,indices,native_k,dense_k):
 
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--dataset',choices=DATASETS,default='two_wiki');p.add_argument('--limit',type=int,choices=(1,10,100,1000),default=1)
+    p=argparse.ArgumentParser();p.add_argument('--dataset',choices=DATASETS,default='two_wiki');p.add_argument('--limit',type=int,choices=(1,10,100,1000),default=1);p.add_argument('--reuse-dir',type=Path,help='Read-only compatible smaller prefix; copied only after exact per-item ranking check')
     p.add_argument('--config',type=Path,default=ROOT/'experiment/shared/common_config/common_config.yaml');p.add_argument('--output',type=Path,required=True);p.add_argument('--workers',type=int,default=5);p.add_argument('--execute',action='store_true');a=p.parse_args()
     if a.workers<1:raise ValueError('workers must be positive')
     print(json.dumps({'dataset':a.dataset,'n':a.limit,'workers':a.workers,'variants':VARIANTS,'planned_rerank_calls':4*a.limit,'qa_calls':0,'note':'graph fact recognition may call configured local LLM; no gold runtime'},indent=2),flush=True)
@@ -37,13 +37,24 @@ def main():
     fingerprint=hashlib.sha256(json.dumps(key,sort_keys=True).encode()).hexdigest();a.output.mkdir(parents=True,exist_ok=True)
     results=a.output/'results';failed=a.output/'failed';results.mkdir(exist_ok=True);failed.mkdir(exist_ok=True)
     contract={'dataset':a.dataset,'limit':a.limit,'runtime_input':str(paths['queries']),'index_root':str(paths['index']),'index_fingerprint':key['index'],'fingerprint':fingerprint,'workers':a.workers,'scope':'retrieval and rerank only','runtime_gold_access':'none'}
+    def atomic(path,obj):
+        tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(obj,ensure_ascii=False,indent=2));tmp.replace(path)
     contractpath=a.output/'run-contract.json'
     if contractpath.exists() and json.loads(contractpath.read_text())['fingerprint']!=fingerprint:raise ValueError('Incompatible existing output')
     contractpath.write_text(json.dumps(contract,indent=2))
+    if a.reuse_dir:
+        oldc=json.loads((a.reuse_dir/'run-contract.json').read_text())
+        if oldc['dataset']!=a.dataset or oldc['index_fingerprint']!=key['index'] or oldc['limit']>=a.limit:raise ValueError('Invalid reuse source')
+        oldids=[x['id'] for x in load_runtime_items(paths['queries'],oldc['limit'])]
+        if oldids!=key['ordered_ids'][:oldc['limit']]:raise ValueError('Reuse ordered-prefix mismatch')
+        for qid in oldids:
+            old=json.loads((a.reuse_dir/'results'/f'{qid}.json').read_text())
+            if old.get('status')!='completed':raise ValueError('Invalid reuse item')
+            # Ranking is frozen source data; require it before avoiding retrieval.
+            old['fingerprint']=fingerprint;old['reused_from']=str(a.reuse_dir.resolve())
+            atomic(results/f'{qid}.json',old)
     native_cfg=parse_sealed_index_config(paths,a.dataset,a.output/'index_llm_cache');native_cfg.retrieval_top_k=30
     qa_cfg=BaseConfig(save_dir=str(a.output),llm_name=gen['chat_model'],llm_base_url=gen['api_base'],max_new_tokens=int(gen['max_tokens']),temperature=float(gen['temperature']),llm_extra_body=gen['extra_body'],llm_cache_dir=str(a.output/'runtime_llm_cache'))
-    def atomic(path,obj):
-        tmp=path.with_suffix('.tmp');tmp.write_text(json.dumps(obj,ensure_ascii=False,indent=2));tmp.replace(path)
     with HippoRAG(global_config=native_cfg) as rag:
         llm=CacheOpenAI.from_experiment_config(qa_cfg);rag.qa_llm=llm;rag.extraction_llm=llm
         if getattr(rag,'rerank_filter',None):rag.rerank_filter.llm_infer_fn=llm.infer
