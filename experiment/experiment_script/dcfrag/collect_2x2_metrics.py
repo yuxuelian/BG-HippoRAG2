@@ -5,6 +5,7 @@ import csv
 import hashlib
 import json
 import statistics
+import yaml
 from collections import Counter
 from pathlib import Path
 from score_end_to_end_full import gold_evidence, evidence_metrics
@@ -102,6 +103,8 @@ def main():
                           'gold_retention_fraction':a['gold_retention_fraction'],'nongold_deletion_fraction':a['nongold_deletion_fraction'],
                           'removed_gold_passage_occurrences':a['removed_gold_passage_occurrences'],'removed_nongold_passage_occurrences':a['removed_nongold_passage_occurrences']})
     macro={arm:{key:mean([x[key] for x in records if x['arm']==arm]) for key in ('em','token_f1','post_evidence_recall','post_fcr','pre_context','post_context')} for arm in ARMS}
+    deployment={arm:yaml.safe_load((root/'configs'/f'{arm}.yaml').read_text())['modules']['sef'] for arm in ('native20-sef','dcd-sef')}
+    recovery_items=sum(bool(x.get('conditional_fallback')) for rows in all_runtime.values() for x in rows.values())
     caveats=[
       'All EM/F1/evidence aggregates use the full 1000 per dataset/arm; completed=12000, failed=0.',
       'SEF arms replay exactly matching ordered upstream candidate keys. Their item latency excludes upstream retrieval and is NOT an end-to-end speedup measurement.',
@@ -110,17 +113,18 @@ def main():
       'First 100 items per arm were reused from smoke100 and have earlier trace schema. Inference model/checkpoint service deployments changed operationally; artifact manifests do not prove identical underlying QA server weights across every restart.',
       'Answer parser evolved during the run. Explicit final fields and long normal-stop answers are scored as predictions; format violations are recorded where available. Older trace schema may undercount these violations.',
       'Non-gold passage removal is a label-based proxy for noise suppression, not proof those passages are semantically irrelevant.',
-      'Threshold 0.3 was human-selected after examining smoke10: exploratory rather than independent held-out threshold selection.',
+      'SEF threshold/checkpoint are read from this run frozen module configs; never infer version from report filename.',
+      f'Conditional structured recovery is explicitly marked in {recovery_items} successful items; original failures remain in failure-history. Successful token aggregates exclude historical failed attempts.',
       'Recall@k is macro gold-passage recall within the first k ordered contexts. coverage@5 is the same passage-level recall convention; full_support@5 means all gold passages appear within first 5.',
       'All three dataset means have equal weight in macro summaries. Evidence data is read only offline by this collector.'
     ]
     audit={'completed_items':12000,'failed_items':0,'duplicate_items':0,'canonical_ids_checked':True,'paired_ordered_candidates_checked':True,'filter_counts_checked':True,'answer_aggregates_recomputed':True,'caveats':caveats}
-    payload={'arms':records,'paired_deltas':pairs,'macro':macro,'audit':audit,'all_source_metrics':metrics_full}
+    payload={'deployment':deployment,'conditional_recovery_items':recovery_items,'arms':records,'paired_deltas':pairs,'macro':macro,'audit':audit,'all_source_metrics':metrics_full}
     (target/'all-metrics.json').write_text(json.dumps(payload,indent=2))
     for name,rows in [('arms.csv',records),('paired-deltas.csv',pairs)]:
         with (target/name).open('w',newline='') as f:
             writer=csv.DictWriter(f,fieldnames=list(rows[0]));writer.writeheader();writer.writerows(rows)
-    lines=['# Full 2x2 SEF ablation metrics','','SEF checkpoint: step4200. Threshold: 0.3. Each dataset/arm: 1000 questions.','','## Answer and evidence metrics','','| Dataset | Arm | EM | Token F1 | Evidence Recall | FCR | Evidence Precision | Context pre→post | Removed |','|---|---|---:|---:|---:|---:|---:|---:|---:|']
+    lines=['# Full 2x2 SEF ablation metrics','',f'SEF deployment (frozen configs): {json.dumps({arm:{k:spec[k] for k in ("checkpoint","threshold")} for arm,spec in deployment.items()})}. Each dataset/arm: 1000 questions.','','## Answer and evidence metrics','','| Dataset | Arm | EM | Token F1 | Evidence Recall | FCR | Evidence Precision | Context pre→post | Removed |','|---|---|---:|---:|---:|---:|---:|---:|---:|']
     for x in records:lines.append(f"| {x['dataset']} | {x['arm']} | {x['em']:.4f} | {x['token_f1']:.4f} | {x['post_evidence_recall']:.4f} | {x['post_fcr']:.4f} | {x['post_evidence_precision']:.4f} | {x['pre_context']:.3f}→{x['post_context']:.3f} | {x['removed_context']:.3f} |")
     lines+=['','## Paired SEF tradeoffs','','| Dataset | Comparison | ΔEM (pp) | ΔF1 (pp) | Context reduction | Prompt token reduction | Gold retained | Non-gold deleted |','|---|---|---:|---:|---:|---:|---:|---:|']
     for x in pairs:lines.append(f"| {x['dataset']} | {x['comparison']} | {100*x['em_delta']:.2f} | {100*x['f1_delta']:.2f} | {100*x['context_reduction_fraction']:.2f}% | {100*x['prompt_token_reduction_fraction']:.2f}% | {100*x['gold_retention_fraction']:.2f}% | {100*x['nongold_deletion_fraction']:.2f}% |")
