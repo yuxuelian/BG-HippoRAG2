@@ -12,7 +12,7 @@ def atomic(p,x):
  t=p.with_suffix('.tmp');t.write_text(json.dumps(x,ensure_ascii=False,indent=2));t.replace(p)
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--dataset',choices=DATASETS,required=True);p.add_argument('--source-dir',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--limit',type=int,choices=(1,10,100,1000),required=True);p.add_argument('--thresholds',nargs='+',type=float,default=[.05,.1,.2,.3,.5]);p.add_argument('--workers',type=int,default=8);p.add_argument('--config',type=Path,default=ROOT/'experiment/shared/common_config/common_config.yaml');p.add_argument('--execute',action='store_true');a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--dataset',choices=DATASETS,required=True);p.add_argument('--source-dir',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--reuse-root',type=Path,help='Read-only compatible smaller-prefix threshold result root');p.add_argument('--limit',type=int,choices=(1,10,100,1000),required=True);p.add_argument('--thresholds',nargs='+',type=float,default=[.05,.1,.2,.3,.5]);p.add_argument('--workers',type=int,default=8);p.add_argument('--config',type=Path,default=ROOT/'experiment/shared/common_config/common_config.yaml');p.add_argument('--execute',action='store_true');a=p.parse_args()
  if a.workers<1 or any(x<0 or x>1 for x in a.thresholds) or len(set(a.thresholds))!=len(a.thresholds):raise ValueError('Invalid thresholds/workers')
  rows,contract=read_results(a.source_dir)
  if a.limit>len(rows):raise ValueError('Source does not contain requested complete prefix')
@@ -33,9 +33,23 @@ def main():
   root=a.output/f'tau-{tau:.2f}';(root/'results').mkdir(parents=True);(root/'failed').mkdir()
   fp=hashlib.sha256(json.dumps({'source':str(a.source_dir.resolve()),'threshold':tau,'config':gen,'ids':[x['query_id'] for x in rows]},sort_keys=True).encode()).hexdigest()
   atomic(root/'run-contract.json',{**contract,'limit':a.limit,'threshold':tau,'fingerprint':fp,'workers':a.workers,'runtime_gold_access':'none','cost_scope':'threshold_qa_replay'})
+  if a.reuse_root:
+   prior=a.reuse_root/f'tau-{tau:.2f}';prior_contract=json.loads((prior/'run-contract.json').read_text())
+   if prior_contract['threshold']!=tau or prior_contract['limit']>=a.limit or prior_contract['dataset']!=a.dataset:raise ValueError('Invalid reuse threshold/prefix/dataset')
+   n=prior_contract['limit'];old_ids=[x['query_id'] for x in rows[:n]]
+   for src in rows[:n]:
+    old=json.loads((prior/'results'/f'{src["query_id"]}.json').read_text())
+    if old.get('status')!='completed' or old['query_id']!=src['query_id'] or old['question']!=src['question'] or old['merged_passage_keys']!=src['merged_passage_keys'] or old['sef_scores']!=src['sef_scores']:raise ValueError('Incompatible reused threshold item')
+    expected=[s['passage_key'] for s in src['sef_scores'] if s['probability']>=tau]
+    if not expected:expected=[max(src['sef_scores'],key=lambda s:s['probability'])['passage_key']]
+    if old['final_context_passage_keys']!=expected:raise ValueError('Reused threshold selection mismatch')
+    old['fingerprint']=fp;old['reused_from']=str(prior.resolve());atomic(root/'results'/f'{src["query_id"]}.json',old)
   def one(src):
    q=src['query_id'];target=root/'results'/f'{q}.json'
-   if target.exists():return
+   if target.exists():
+    old=json.loads(target.read_text())
+    if old.get('fingerprint')==fp and old.get('status')=='completed':return
+    raise ValueError('Existing incompatible result')
    try:
     scores=src['sef_scores'];keys=[s['passage_key'] for s in scores if s['probability']>=tau];fallback=not keys
     if not keys:keys=[max(scores,key=lambda s:s['probability'])['passage_key']]
