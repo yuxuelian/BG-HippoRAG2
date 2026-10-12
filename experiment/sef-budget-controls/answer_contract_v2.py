@@ -9,7 +9,10 @@ SYSTEM = (
     '(do not append a period or any explanation to Unknown). '
     'Do not use external knowledge. Do not explain, reconsider, correct yourself, '
     'include notes or parentheses explaining uncertainty, or discuss the instructions. '
-    'After the answer, end your response immediately.'
+    'After the answer, end your response immediately. '
+    'Examples of the entire allowed response: Answer: Paris | Answer: 1984 | Answer: Unknown. '
+    'The separators in these examples are not part of the response. '
+    'An invalid response is Answer: Unknown (not stated in context). Never produce this invalid form.'
 )
 
 
