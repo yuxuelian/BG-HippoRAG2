@@ -10,6 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 import requests,yaml
 from offline_analysis_common import DATASETS,ROOT,read_results,load_jsonl
 from qa_answer_protocol import extract_final_answer
+from conditional_qa_recovery import request_with_conditional_recovery
 
 
 def atomic(path,payload):
@@ -63,14 +64,14 @@ def main():
             prompt=''.join(f'Wikipedia Title: {text}\n\n' for text in texts)+f'Question: {source["question"]}\nAnswer: '
             payload={'model':gen['chat_model'],'temperature':gen['temperature'],'max_tokens':gen['max_tokens'],**gen['extra_body'],
                      'messages':[{'role':'system','content':'Answer the question using the supplied context. Return only Answer: followed by a concise answer. Do not provide reasoning, analysis, explanations, or a thinking trace.'},{'role':'user','content':prompt}]}
-            response=requests.post(gen['api_base'].rstrip('/')+'/chat/completions',json=payload,timeout=600);response.raise_for_status();body=response.json();choice=body['choices'][0];meta={**body.get('usage',{}),'finish_reason':choice['finish_reason']}
+            body,recovery=request_with_conditional_recovery(gen['api_base'],payload);choice=body['choices'][0];meta={**body.get('usage',{}),'finish_reason':choice['finish_reason']}
             answer,protocol=extract_final_answer(choice['message']['content'],meta)
             row={'query_id':qid,'question':source['question'],'status':'completed','answer':answer,'fingerprint':fingerprint,'variant':a.variant,
                  'candidate_passage_keys':source['native_rank'],'candidate_doc_ids':[],'candidate_doc_scores':[],
                  'graph_top10_passage_keys':v['native_keys'],'dense_rerank_top10_passage_keys':v['dense_keys'],'dense_candidate_top30_passage_keys':source['dense_raw50'],
                  'merged_passage_keys':keys,'final_context_passage_keys':keys,'context_count':len(keys),'pre_filter_context_count':len(keys),'post_filter_context_count':len(keys),'filtered_context_count':0,
                  'context_characters':sum(map(len,texts)),'estimated_context_tokens':sum(map(len,texts))//4,
-                 'qa':{'metadata':meta,'answer_protocol':protocol,'cache_hit':False},'cost':{'qa_calls':1,'dense_reranker_calls':0},
+                 'qa':{'metadata':meta,'answer_protocol':protocol if not recovery['used'] else 'conditional_structured_retry','cache_hit':False},'conditional_fallback':recovery,'cost':{'qa_calls':1+int(recovery['used']),'dense_reranker_calls':0},
                  'cost_scope':'candidate_qa_replay','runtime':{'total_seconds':time.perf_counter()-start,'qa_seconds':time.perf_counter()-start}}
             atomic(results/f'{qid}.json',row);(failed/f'{qid}.json').unlink(missing_ok=True)
         except Exception as e:atomic(failed/f'{qid}.json',{'query_id':qid,'status':'failed','error':repr(e)})
