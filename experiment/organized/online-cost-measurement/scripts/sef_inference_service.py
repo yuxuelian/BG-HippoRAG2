@@ -51,11 +51,12 @@ class Engine:
                 except queue.Empty:break
             try:
                 with self.lock:
-                    self._load();tokens=self.tokenizer([x['input_text'] for x in batch],padding=True,truncation=True,max_length=self.a.max_length,return_tensors='pt')
+                    cold_start=self.model is None;load_begin=time.perf_counter();self._load();load_seconds=time.perf_counter()-load_begin
+                    tokens=self.tokenizer([x['input_text'] for x in batch],padding=True,truncation=True,max_length=self.a.max_length,return_tensors='pt')
                     tokens={k:v.to(self.a.device) for k,v in tokens.items()}
                     with self.torch.no_grad(): probs=self.torch.softmax(self.model(**tokens).logits,dim=-1)[:,1].detach().cpu().tolist()
                 self.batches+=1;self.requests+=len(batch);self.batch_sizes.append(len(batch));self.last_request=time.monotonic()
-                for item,prob in zip(batch,probs): item['response']={'candidate_id':item['candidate_id'],'probability':float(prob),'model_checkpoint':str(self.a.checkpoint),'score_semantics':'P(relevant_context|xml_tagged_query_context)','device':self.a.device};item['event'].set()
+                for item,prob in zip(batch,probs): item['response']={'candidate_id':item['candidate_id'],'probability':float(prob),'model_checkpoint':str(self.a.checkpoint),'score_semantics':'P(relevant_context|xml_tagged_query_context)','device':self.a.device,'cold_start':cold_start,'load_seconds':load_seconds,'batch_size':len(batch)};item['event'].set()
             except Exception as e:
                 for item in batch:item['error']=repr(e);item['event'].set()
     def score(self,candidate_id,input_text,timeout):

@@ -45,6 +45,12 @@ def main():
             r = json.loads(line)
             g = r.get('gold_evidence') or r.get('official_evidence') or {}
             gold[r['id']] = {'chunk-' + hashlib.md5(f'{e["title"]}\n{e["text"]}'.encode()).hexdigest() for e in g.get('evidence', [])}
+    events = [json.loads(l) for l in (out / 'requests.jsonl').read_text().splitlines() if l.strip()]
+    starts = {e['request_id'] for e in events if e['state'] == 'started'}
+    responses = {e['request_id'] for e in events if e['state'] == 'responded'}
+    errors = {e['request_id'] for e in events if e['state'] == 'error'}
+    if starts - responses - errors:
+        raise ValueError('Interrupted requests have unknown cost; this run is diagnostic-only')
     per = []
     for i, r in enumerate(rows):
         selected = r['final_context_passage_keys']; g = gold[r['query_id']]
@@ -71,6 +77,8 @@ def main():
                             'sef_fallback': sum(r['sef_fallback'] for r in rows),
                             'recognition_dense_fallback': sum(r['recognition_dense_fallback'] for r in rows),
                             'concurrent_queries_peak': max(sum(x['request_start'] <= r['request_start'] < x['request_end'] for x in rows) for r in rows),
+                            'request_ledger_started': len(starts), 'request_ledger_responded': len(responses),
+                            'request_ledger_errors': len(errors), 'warmup_included_in_latency': False,
                             'selected_fact_coverage': 'N/A: selected-fact gold annotations not provided'},
                'per_item': per, 'contract': contract['fingerprint']}
     target = out / f'metrics-{a.limit}.json'

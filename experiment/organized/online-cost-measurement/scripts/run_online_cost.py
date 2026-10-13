@@ -10,6 +10,7 @@ from pathlib import Path
 import subprocess
 import threading
 import time
+import uuid
 
 import numpy as np
 import requests
@@ -40,16 +41,43 @@ def get_json(url):
     return r.json()
 
 
+class RequestLedger:
+    """Fsync request-start before sending, fsync response/error afterwards."""
+    def __init__(self, path, lock):
+        self.path, self.lock = path, lock
+
+    def event(self, payload):
+        with self.lock:
+            with self.path.open('a') as f:
+                f.write(json.dumps(payload, ensure_ascii=False) + '\n')
+                f.flush()
+                os.fsync(f.fileno())
+
+    def post(self, component, url, payload, timeout):
+        rid = uuid.uuid4().hex
+        self.event({'request_id': rid, 'state': 'started', 'component': component,
+                    'payload_sha256': hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest(),
+                    'timestamp': datetime.now(timezone.utc).isoformat()})
+        try:
+            r = requests.post(url, json=payload, timeout=timeout)
+            self.event({'request_id': rid, 'state': 'responded', 'component': component,
+                        'http_status': r.status_code, 'response': r.text})
+            return r
+        except Exception as exc:
+            self.event({'request_id': rid, 'state': 'error', 'component': component, 'error': repr(exc)})
+            raise
+
+
 class Client:
-    def __init__(self, model, url, usage):
-        self.model, self.url, self.usage = model, url, usage
+    def __init__(self, model, url, usage, ledger):
+        self.model, self.url, self.usage, self.ledger = model, url, usage, ledger
 
     def infer(self, messages, max_new_tokens=2000, **kwargs):
         payload = {'model': self.model, 'messages': messages, 'temperature': 0, 'max_tokens': max_new_tokens,
                    'enable_thinking': False, 'chat_template_kwargs': {'enable_thinking': False}}
         started = time.perf_counter()
         # No automatic retries: each failed attempt remains explicitly accounted.
-        r = requests.post(self.url + '/chat/completions', json=payload, timeout=180)
+        r = self.ledger.post('recognition' if max_new_tokens == 512 else 'qa', self.url + '/chat/completions', payload, 180)
         record = {'component': 'recognition' if max_new_tokens == 512 else 'qa',
                   'seconds': time.perf_counter() - started, 'http_status': r.status_code}
         self.usage.append(record)
@@ -157,16 +185,29 @@ def main():
     cfg.reranker_model_name = protocol['reranker']['model']
     local = threading.local()
     failed = []
+    ledger_lock = threading.Lock()
+    warmup = []
+    warm_client = Client(protocol['qa']['model'], protocol['qa']['endpoint'], warmup,
+                         RequestLedger(out / 'warmup-requests.jsonl', ledger_lock))
+    warm_client.infer([{'role': 'user', 'content': 'Return only: Ready.'}])
+    if a.arm == 'dcd-sef':
+        r = warm_client.ledger.post('sef_warmup', protocol['sef']['endpoint'] + '/score',
+            {'candidate_id': 'warmup-' + uuid.uuid4().hex,
+             'input_text': '<question>What is a planet?</question><context>A planet orbits a star.</context>',
+             'timeout_seconds': 90}, 95)
+        r.raise_for_status()
+        atomic(out / ('warmup-sef-' + uuid.uuid4().hex + '.json'), r.json())
+    atomic(out / ('warmup-qa-' + uuid.uuid4().hex + '.json'), warmup)
     start_wall = time.perf_counter()
     with HippoRAG(global_config=cfg) as rag:
         if not rag.ready_to_retrieve:
             rag.prepare_retrieval_objects()
         rag.rerank_filter = LocalFilter(rag, local)
-        key_by_text = {rag.chunk_embedding_store.get_row(k)['content']: k for k in rag.passage_node_keys}
         # Initialization and model loading are explicitly excluded, no QA query is precomputed.
         def one(item):
             usage = []
-            local.client = Client(protocol['qa']['model'], protocol['qa']['endpoint'], usage)
+            ledger = RequestLedger(out / 'requests.jsonl', ledger_lock)
+            local.client = Client(protocol['qa']['model'], protocol['qa']['endpoint'], usage, ledger)
             started = time.perf_counter()
             times = {'retrieval_seconds': 0., 'dense_rerank_seconds': 0., 'sef_seconds': 0., 'qa_seconds': 0.}
             try:
@@ -191,9 +232,9 @@ def main():
                 times['retrieval_seconds'] = time.perf_counter() - tick
                 if a.arm.startswith('dcd'):
                     tick = time.perf_counter()
-                    response = requests.post(protocol['reranker']['endpoint'] + '/rerank', json={
+                    response = ledger.post('dense_rerank', protocol['reranker']['endpoint'] + '/rerank', {
                         'model': protocol['reranker']['model'], 'query': item['question'],
-                        'documents': [rag.chunk_embedding_store.get_row(k)['content'] for k in dense], 'top_n': 10}, timeout=60)
+                        'documents': [rag.chunk_embedding_store.get_row(k)['content'] for k in dense], 'top_n': 10}, 60)
                     response.raise_for_status()
                     body = response.json()
                     ranked = body.get('results', body.get('data'))
@@ -208,14 +249,16 @@ def main():
                     tick = time.perf_counter()
                     for i, key in enumerate(pre):
                         candidate_id = f'{a.dataset}:{item["id"]}:{i}:{key}'
-                        r = requests.post(protocol['sef']['endpoint'] + '/score', json={
+                        r = ledger.post('sef', protocol['sef']['endpoint'] + '/score', {
                             'candidate_id': candidate_id,
                             'input_text': f'<question>{item["question"]}</question><context>{rag.chunk_embedding_store.get_row(key)["content"]}</context>',
-                            'timeout_seconds': 60}, timeout=65)
+                            'timeout_seconds': 60}, 65)
                         r.raise_for_status()
                         body = r.json()
                         if body['candidate_id'] != candidate_id or body['model_checkpoint'] != protocol['sef']['checkpoint']:
                             raise ValueError('SEF response identity mismatch')
+                        if body.get('cold_start') is not False:
+                            raise ValueError('SEF cold-start occurred inside measured request; preserve as diagnostic')
                         probability = float(body['probability'])
                         if not 0 <= probability <= 1:
                             raise ValueError('SEF probability invalid')
