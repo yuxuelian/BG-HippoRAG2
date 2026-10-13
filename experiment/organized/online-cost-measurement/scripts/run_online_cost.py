@@ -116,6 +116,7 @@ def main():
     ap.add_argument('--workers', type=int, default=5)
     ap.add_argument('--run-id', default='measurement-01')
     ap.add_argument('--preflight-only', action='store_true')
+    ap.add_argument('--reuse-prefix-dir', type=Path, help='Reuse audited warm-ledger prefix after strict protocol/source comparison')
     a = ap.parse_args()
     if a.workers < 1 or not all(x.isalnum() or x in '-_' for x in a.run_id):
         raise ValueError('Invalid workers/run ID')
@@ -165,6 +166,44 @@ def main():
     if a.preflight_only:
         print(json.dumps({'preflight': 'passed', 'output': str(out), 'limit': a.limit}))
         return
+    if a.reuse_prefix_dir:
+        source = a.reuse_prefix_dir.resolve()
+        if source == out or OWNER not in source.parents:
+            raise ValueError('Prefix must be a different owned read-only run')
+        before = json.loads((source / 'contract.json').read_text())
+        for key in ('dataset', 'arm', 'runtime_sha256', 'index_fingerprint', 'protocol', 'cost_scope', 'cache_policy'):
+            if before[key] != contract[key]:
+                raise ValueError('Prefix contract mismatch: ' + key)
+        # Prior measurement code is identical except new prefix recovery/commit provenance.
+        frozen = subprocess.check_output(['git', 'show', '9041d23:experiment/organized/online-cost-measurement/scripts/run_online_cost.py'], cwd=ROOT)
+        if hashlib.sha256(frozen).hexdigest() != before['script_sha256']:
+            raise ValueError('Prefix did not use audited frozen measurement script')
+        prefix_rows = []
+        for item in items:
+            path = source / 'items' / f'{item["id"]}.json'
+            if not path.exists():
+                break
+            row = json.loads(path.read_text())
+            if row.get('status') != 'success' or row.get('fingerprint') != before['fingerprint'] or row['question'] != item['question']:
+                raise ValueError('Invalid prefix item')
+            target = out / 'items' / path.name
+            if not target.exists():
+                row['source_prefix'] = str(path)
+                row['source_fingerprint'] = row['fingerprint']
+                row['fingerprint'] = fp
+                atomic(target, row)
+            prefix_rows.append(item['id'])
+        if not prefix_rows:
+            raise ValueError('No prefix to reuse')
+        if not (out / 'prefix-reuse.json').exists():
+            # Copy request/warmup ledgers without changing the source; IDs remain auditable.
+            for filename in ('requests.jsonl', 'warmup-requests.jsonl'):
+                if (out / filename).exists():
+                    raise ValueError('Existing ledger without reuse manifest')
+                (out / filename).write_bytes((source / filename).read_bytes())
+            atomic(out / 'prefix-reuse.json', {'source': str(source), 'query_ids': prefix_rows,
+                   'source_contract_sha256': sha(source / 'contract.json'), 'source_script_sha256': before['script_sha256'],
+                   'policy': 'same frozen runtime semantics; only prefix recovery added, no model/index/prompt changes'})
     pending = []
     for item in items:
         p = out / 'items' / f'{item["id"]}.json'

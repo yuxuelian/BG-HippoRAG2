@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import time
+import requests
 
 OWNER = Path(__file__).resolve().parents[1]
 ROOT = OWNER.parents[2]
@@ -22,7 +24,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--run-id', required=True)
     p.add_argument('--dataset', choices=('hotpotqa', 'two_wiki', 'musique'), default='hotpotqa')
-    p.add_argument('--max-stage', type=int, choices=(1, 10), default=10)
+    p.add_argument('--max-stage', type=int, choices=(1, 10, 100), default=10)
+    p.add_argument('--reuse-prefix-run', help='Audited 10-question run; avoids rerunning successful gate items')
     a = p.parse_args()
     if not all(c.isalnum() or c in '-_' for c in a.run_id):
         raise ValueError('Unsafe output ID')
@@ -31,19 +34,53 @@ def main():
     save(queue, state)
     env = {**os.environ, 'PYTHONPATH': str(ROOT / 'src')}
     for arm in ('native-top5', 'native-top20', 'dcd-all', 'dcd-sef'):
-        for n in (1, 10):
+        for n in (1, 10, 100):
             if n > a.max_stage:
                 continue
             target = OWNER / 'results' / a.run_id / arm / a.dataset / f'metrics-{n}.json'
             if target.exists():
                 state['completed'].append(f'{arm}/{n}:reused')
                 continue
+            prefix = OWNER / 'results' / a.reuse_prefix_run / arm / a.dataset if a.reuse_prefix_run else None
+            if prefix and n in (1, 10):
+                if not (prefix / f'metrics-{n}.json').exists():
+                    raise ValueError('Missing audited prefix gate')
+                state['completed'].append(f'{arm}/{n}:reference:{prefix}')
+                continue
             args = ['--dataset', a.dataset, '--arm', arm, '--limit', str(n), '--run-id', a.run_id]
             log = OWNER / 'logs' / f'{a.run_id}-{arm}-{n}.log'
             state['current'] = f'{arm}/{n}'
             save(queue, state)
+            # The lazy SEF service may exit after 120s idle; start only before its arm.
+            if arm == 'dcd-sef':
+                protocol = json.loads((OWNER / 'configs/protocol.json').read_text())
+                endpoint = protocol['sef']['endpoint']
+                try:
+                    health = requests.get(endpoint + '/status', timeout=5)
+                    health.raise_for_status()
+                    if health.json()['checkpoint'] != protocol['sef']['checkpoint']:
+                        raise ValueError('Existing SEF checkpoint differs; do not replace it')
+                except requests.ConnectionError:
+                    service_log = (OWNER / 'logs' / (a.run_id + '-sef-service.log')).open('a')
+                    proc = subprocess.Popen(['/home/kaibo/miniconda3/envs/flagembedding/bin/python', '-u',
+                        str(OWNER / 'scripts/sef_inference_service.py'), '--checkpoint', protocol['sef']['checkpoint'],
+                        '--device', 'cuda:1', '--port', '12003'], stdout=service_log, stderr=subprocess.STDOUT,
+                        cwd=ROOT, start_new_session=True)
+                    state['owned_sef_pid'] = proc.pid
+                    save(queue, state)
+                    for _ in range(20):
+                        time.sleep(1)
+                        try:
+                            health = requests.get(endpoint + '/status', timeout=2)
+                            health.raise_for_status()
+                            break
+                        except requests.RequestException:
+                            if proc.poll() is not None:
+                                raise RuntimeError('Owned SEF service exited before health check')
+                    else:
+                        raise RuntimeError('SEF service did not become healthy')
             with log.open('a') as f:
-                for script, extra in (('run_online_cost.py', ['--workers', '5']), ('score_online_cost.py', [])):
+                for script, extra in (('run_online_cost.py', ['--workers', '5'] + (['--reuse-prefix-dir', str(prefix)] if prefix else [])), ('score_online_cost.py', [])):
                     cmd = [sys.executable, '-u', str(OWNER / 'scripts' / script), *args, *extra]
                     result = subprocess.run(cmd, cwd=ROOT, env=env, stdout=f, stderr=subprocess.STDOUT)
                     if result.returncode:
@@ -52,7 +89,7 @@ def main():
                         return
             state['completed'].append(f'{arm}/{n}')
             save(queue, state)
-    state.update(status='smoke10_complete_awaiting_audit', ended_at=datetime.now(timezone.utc).isoformat())
+    state.update(status=f'smoke{a.max_stage}_complete_awaiting_audit', ended_at=datetime.now(timezone.utc).isoformat())
     save(queue, state)
 
 
