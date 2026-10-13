@@ -5,7 +5,8 @@
 - [complete] 审查已有runner与服务：旧runner缺SEF独立计时，预先embedding计时遗漏，无法直接用于在线成本。
 - [complete] 新增独立归属runner/scorer，真实在线计时、缓存关闭、逐题恢复、单数据集共享索引和5线程。
 - [complete] 源码冻结a905629→修复03fb06e、preflight、Hotpot四臂smoke1/10。
-- [blocked] smoke100/full：NativeTop20同题质量回归，SEF冷启动计时混入且工具超时中断账本，selection=hold；详见AUDIT.md。
+- [complete] 用户允许后修复冷热分离、持久请求账本及队列，冻结9041d23，重新四臂1/10测量；237次测量start/response闭合，135次SEF皆热态。
+- [blocked] smoke100/full：质量回归仍存在，selection=hold，待明确允许有回归的成本100题诊断；详见WARM_AUDIT.md。
 
 固定设置：Qwen3.5-9B-AWQ-4bit，temperature0，max_tokens2000，两种thinking开关false；BGE-M3/重排均既有localhost服务；SEF训练2520步，tau.2，独立RPC懒加载/100ms或10请求动态批处理。
 
