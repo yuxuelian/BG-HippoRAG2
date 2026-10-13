@@ -92,19 +92,57 @@ class Client:
         return choice['message']['content'], meta, False
 
 
+class StructuralFilter(DSPyFilter):
+    """Repair only a mismatched ')' where JSON array stack requires ']'."""
+    def parse_filter(self, response):
+        facts, status = super().parse_filter(response)
+        self.structural_repairs = 0
+        if status != 'parse_error' or not isinstance(response, str):
+            return facts, status
+        stack, quoted, escape, output = [], False, False, []
+        for char in response:
+            if quoted:
+                output.append(char)
+                if escape:
+                    escape = False
+                elif char == '\\\\':
+                    escape = True
+                elif char == '"':
+                    quoted = False
+                continue
+            if char == '"':
+                quoted = True
+            elif char in '[{':
+                stack.append(char)
+            elif char == ')' and stack and stack[-1] == '[':
+                char = ']'
+                self.structural_repairs += 1
+                stack.pop()
+            elif char in ']}':
+                if not stack or stack[-1] != {']': '[', '}': '{'}[char]:
+                    return facts, status
+                stack.pop()
+            output.append(char)
+        if not self.structural_repairs:
+            return facts, status
+        repaired, repaired_status = super().parse_filter(''.join(output))
+        return repaired, repaired_status
+
+
 class LocalFilter:
     """Only DSPy prompt/usage state is worker-local; the index is never copied."""
     def __init__(self, rag, local):
         self.rag, self.local = rag, local
 
     def __call__(self, *args, **kwargs):
-        f = DSPyFilter(self.rag)
+        f = StructuralFilter(self.rag)
         f.llm_infer_fn = self.local.client.infer
         result = f(*args, **kwargs)
         if result[2].get('parse_status') not in ('valid_nonempty', 'valid_empty'):
             # Exactly one retry of the unchanged request; failed usage/time retained.
             result = f(*args, **kwargs)
             result[2]['recognition_retried'] = True
+        result[2]['structural_repairs'] = getattr(f, 'structural_repairs', 0)
         return result
 
 
@@ -319,6 +357,7 @@ def main():
                        'merged_passage_keys': pre, 'final_context_passage_keys': merged,
                        'sef_probabilities': probabilities, 'sef_fallback': fallback,
                        'recognition_parse_status': parse_status, 'recognition_dense_fallback': not bool(facts),
+                       'recognition_structural_repairs': log.get('structural_repairs', 0),
                        'runtime': times, 'llm_usage': usage, 'context_count': len(merged),
                        'context_characters': sum(map(len, contexts)), 'runtime_gold_access': 'none',
                        'request_start': started, 'request_end': time.perf_counter()}
