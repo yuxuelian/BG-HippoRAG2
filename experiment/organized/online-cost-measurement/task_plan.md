@@ -6,7 +6,8 @@
 - [complete] 新增独立归属runner/scorer，真实在线计时、缓存关闭、逐题恢复、单数据集共享索引和5线程。
 - [complete] 源码冻结a905629→修复03fb06e、preflight、Hotpot四臂smoke1/10。
 - [complete] 用户允许后修复冷热分离、持久请求账本及队列，冻结9041d23，重新四臂1/10测量；237次测量start/response闭合，135次SEF皆热态。
-- [blocked] smoke100/full：质量回归仍存在，selection=hold，待明确允许有回归的成本100题诊断；详见WARM_AUDIT.md。
+- [complete] 用户接受已知生成波动后，Hotpot四臂固定1/10/100成本诊断完成；最终源码a63cff9，400题成功无失败/重复，1406测量SEF皆热态，详见SMOKE100_AUDIT.md。
+- [pending] 等待用户审核100题并批准全量成本测量；2Wiki/MuSiQue未开始，论文未填百题数据。
 
 固定设置：Qwen3.5-9B-AWQ-4bit，temperature0，max_tokens2000，两种thinking开关false；BGE-M3/重排均既有localhost服务；SEF训练2520步，tau.2，独立RPC懒加载/100ms或10请求动态批处理。
 
