@@ -3,8 +3,9 @@
 基线8e0bd85c1f1b2b1dd64ce639a49807687d401053。只补Native Top5/Top20、DCD-All、DCD+Dense-SEF在线分阶段成本，不调阈值/模型或选择答案最优方案，不处理外部基线。
 
 - [complete] 审查已有runner与服务：旧runner缺SEF独立计时，预先embedding计时遗漏，无法直接用于在线成本。
-- [in_progress] 新增独立归属runner/scorer，真实在线计时、缓存关闭、逐题恢复、单数据集共享索引和5线程。
-- [pending] 源码冻结、preflight、smoke1→10→100；全量需100题审计后批准。
+- [complete] 新增独立归属runner/scorer，真实在线计时、缓存关闭、逐题恢复、单数据集共享索引和5线程。
+- [complete] 源码冻结a905629→修复03fb06e、preflight、Hotpot四臂smoke1/10。
+- [blocked] smoke100/full：NativeTop20同题质量回归，SEF冷启动计时混入且工具超时中断账本，selection=hold；详见AUDIT.md。
 
 固定设置：Qwen3.5-9B-AWQ-4bit，temperature0，max_tokens2000，两种thinking开关false；BGE-M3/重排均既有localhost服务；SEF训练2520步，tau.2，独立RPC懒加载/100ms或10请求动态批处理。
 
