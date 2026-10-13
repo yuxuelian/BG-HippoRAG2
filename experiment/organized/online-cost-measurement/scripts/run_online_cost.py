@@ -58,6 +58,7 @@ class Client:
         choice = body['choices'][0]
         meta = {**body.get('usage', {}), 'finish_reason': choice['finish_reason']}
         record['metadata'] = meta
+        record['response_text'] = choice['message']['content']
         if choice['finish_reason'] != 'stop':
             raise ValueError('Non-normal LLM finish: ' + str(choice['finish_reason']))
         return choice['message']['content'], meta, False
@@ -71,7 +72,12 @@ class LocalFilter:
     def __call__(self, *args, **kwargs):
         f = DSPyFilter(self.rag)
         f.llm_infer_fn = self.local.client.infer
-        return f(*args, **kwargs)
+        result = f(*args, **kwargs)
+        if result[2].get('parse_status') not in ('valid_nonempty', 'valid_empty'):
+            # Exactly one retry of the unchanged request; failed usage/time retained.
+            result = f(*args, **kwargs)
+            result[2]['recognition_retried'] = True
+        return result
 
 
 def main():
