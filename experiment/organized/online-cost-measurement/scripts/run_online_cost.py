@@ -213,9 +213,15 @@ def main():
             if before[key] != contract[key]:
                 raise ValueError('Prefix contract mismatch: ' + key)
         # Prior measurement code is identical except new prefix recovery/commit provenance.
-        frozen = subprocess.check_output(['git', 'show', '9041d23:experiment/organized/online-cost-measurement/scripts/run_online_cost.py'], cwd=ROOT)
-        if hashlib.sha256(frozen).hexdigest() != before['script_sha256']:
+        audited_hashes = {hashlib.sha256(subprocess.check_output(['git', 'show',
+            commit + ':experiment/organized/online-cost-measurement/scripts/run_online_cost.py'], cwd=ROOT)).hexdigest()
+            for commit in ('9041d23', 'a63cff9')}
+        if before['script_sha256'] not in audited_hashes:
             raise ValueError('Prefix did not use audited frozen measurement script')
+        gate_path = source / 'metrics-100.json'
+        gate = json.loads(gate_path.read_text())
+        if gate['n'] != 100 or gate['protocol']['failed'] or gate['protocol']['duplicates']:
+            raise ValueError('Require complete audited 100-question prefix')
         prefix_rows = []
         for item in items:
             path = source / 'items' / f'{item["id"]}.json'
@@ -231,8 +237,8 @@ def main():
                 row['fingerprint'] = fp
                 atomic(target, row)
             prefix_rows.append(item['id'])
-        if not prefix_rows:
-            raise ValueError('No prefix to reuse')
+        if len(prefix_rows) != 100 or a.limit != 1000:
+            raise ValueError('Full continuation requires exactly 100 audited prefix items')
         if not (out / 'prefix-reuse.json').exists():
             # Copy request/warmup ledgers without changing the source; IDs remain auditable.
             for filename in ('requests.jsonl', 'warmup-requests.jsonl'):

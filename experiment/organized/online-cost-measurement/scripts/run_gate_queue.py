@@ -24,7 +24,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--run-id', required=True)
     p.add_argument('--dataset', choices=('hotpotqa', 'two_wiki', 'musique'), default='hotpotqa')
-    p.add_argument('--max-stage', type=int, choices=(1, 10, 100), default=10)
+    p.add_argument('--max-stage', type=int, choices=(1, 10, 100, 1000), default=10)
     p.add_argument('--reuse-prefix-run', help='Audited 10-question run; avoids rerunning successful gate items')
     a = p.parse_args()
     if not all(c.isalnum() or c in '-_' for c in a.run_id):
@@ -34,7 +34,7 @@ def main():
     save(queue, state)
     env = {**os.environ, 'PYTHONPATH': str(ROOT / 'src')}
     for arm in ('native-top5', 'native-top20', 'dcd-all', 'dcd-sef'):
-        for n in (1, 10, 100):
+        for n in (1, 10, 100, 1000):
             if n > a.max_stage:
                 continue
             target = OWNER / 'results' / a.run_id / arm / a.dataset / f'metrics-{n}.json'
@@ -42,7 +42,7 @@ def main():
                 state['completed'].append(f'{arm}/{n}:reused')
                 continue
             prefix = OWNER / 'results' / a.reuse_prefix_run / arm / a.dataset if a.reuse_prefix_run else None
-            if prefix and n in (1, 10):
+            if prefix and n in (1, 10, 100):
                 if not (prefix / f'metrics-{n}.json').exists():
                     raise ValueError('Missing audited prefix gate')
                 state['completed'].append(f'{arm}/{n}:reference:{prefix}')
@@ -89,7 +89,7 @@ def main():
                         return
             state['completed'].append(f'{arm}/{n}')
             save(queue, state)
-    state.update(status=f'smoke{a.max_stage}_complete_awaiting_audit', ended_at=datetime.now(timezone.utc).isoformat())
+    state.update(status='full_complete_awaiting_audit' if a.max_stage == 1000 else f'smoke{a.max_stage}_complete_awaiting_audit', ended_at=datetime.now(timezone.utc).isoformat())
     save(queue, state)
 
 

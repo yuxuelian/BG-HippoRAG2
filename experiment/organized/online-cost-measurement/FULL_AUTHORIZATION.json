@@ -1,0 +1,23 @@
+{
+  "instruction": "继续 完成full 实验",
+  "classification": "formal_full_cost_measurement",
+  "scope": {
+    "datasets_sequential": ["hotpotqa", "two_wiki", "musique"],
+    "arms_sequential": ["native-top5", "native-top20", "dcd-all", "dcd-sef"],
+    "items_per_dataset_arm": 1000,
+    "workers": 5,
+    "hotpot_reused_prefix": "bracket-repair-01, 100 audited items per arm",
+    "other_dataset_gates": [1, 10, 100, 1000]
+  },
+  "quality_policy": "Known backend/concurrency generation fluctuations accepted for cost diagnosis; preserve and report EM/F1. No prompt tuning, answer selection, or quality promotion.",
+  "stop_conditions": ["protocol failure", "incomplete request ledger", "wrong model or SEF checkpoint", "Gold runtime leakage", "index mutation", "cold SEF inside measurement"],
+  "budget": {
+    "new_query_measurements": 11600,
+    "normal_new_llm_calls": 23200,
+    "max_llm_calls_with_one_fact_retry_each": 34800,
+    "warmup_llm_calls_max": 36,
+    "endpoints": "all local loopback"
+  },
+  "rollback_baseline": "ba8f2c81c7f5c5485ed4bc7b5b63a39febd21971",
+  "paper_policy": "No version/batch narrative in manuscript; update only after all requested outputs pass audit."
+}
