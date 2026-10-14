@@ -1,0 +1,9 @@
+# Exactly the same ModernBERT training setup; only negative strategy/data changes.
+extends: modernbert_train_config.yaml
+training:
+  dataset_root: SEF/dataset/controls/v4-random-negatives-seed43/pairs
+  run_name: modernbert-base-v4-random-negatives-recall-seed42
+input_protocol:
+  labels:
+    0: random_sampled_non_gold_context
+    1: current_query_gold_context
