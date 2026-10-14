@@ -4,7 +4,7 @@
 
 ## 已确定的ModernBERT选择
 
-configs/selected_sef_models.yaml：Dense step3360 tau.006，Random step4200 tau.078。每组训练6轮5064步完成，19个checkpoint均由保存的6000条验证概率重新核验；best权重hash等于所选checkpoint。总体gold召回>=98%、各数据集/hop子组>=95%，在此约束下最大化弱负例删除率。
+configs/selected_sef_models.yaml：Dense等权训练step1742 tau.009，Random等权训练step1742 tau.569。每组训练6轮5064步完成，19个checkpoint均由保存的6000条验证概率重新核验；best权重hash等于所选checkpoint。总体gold召回>=98%、各数据集/hop子组>=95%，在此约束下最大化弱负例删除率。
 
 这里只准备后续实验，**没有启动RAG/QA或切换现有部署**。既有训练已经完成，不再运行模型选模推理。
 
@@ -17,7 +17,7 @@ configs/selected_sef_models.yaml：Dense step3360 tau.006，Random step4200 tau.
 1. 将脚本导入/子进程入口改为本目录副本（不能自动退回原dcfrag）。
 2. 为每个实验建立experiment/organized/<name>/独立输出归属，原候选/索引只读；不能写入历史结果目录。
 3. ModernBERT2048推理服务为`modernbert_inference_service.py`，不复用旧BERT服务；服务拒绝超2048输入，不静默截断。
-4. Dense/Random分别使用所选阈值.006/.078，不沿用旧.2；tokenizer与runtime长度需重新审计。25_filter_sef_model_control.py已支持两组选择文件、阈值和ModernBERT服务。
+4. Dense/Random分别使用等权训练重新选择的阈值.009/.569，不沿用旧.2或正类权重2的阈值；tokenizer与runtime长度需重新审计。25_filter_sef_model_control.py已支持两组选择文件、阈值和ModernBERT服务。
 5. 禁止复用旧SEF分数/旧QA答案当新SEF结果；若只重过滤可只读复用同一候选，DCD-All为同池基线。
 6. 配置现场QA模型/双GPU路由和thinking=false，执行固定前缀1/10/100审计后申请full。时延不属于本论文必测项。
 

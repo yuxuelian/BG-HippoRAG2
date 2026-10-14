@@ -10,12 +10,12 @@ selection:
   source: saved validation probabilities, all 19 checkpoints verified
 models:
   dense:
-    checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base/dense/modernbert-base-v4-recall-seed42-b16a4/checkpoint-step-00003360
-    threshold: 0.006
+    checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base_weight1/dense/modernbert-base-v4-recall-seed42-weight1-b16a8/checkpoint-step-00001742
+    threshold: 0.009
     endpoint: http://127.0.0.1:12003
-    selection_file: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base/dense/modernbert-base-v4-recall-seed42-b16a4/deployment-selection.json
+    selection_file: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base_weight1/dense/modernbert-base-v4-recall-seed42-weight1-b16a8/deployment-selection.json
   random:
-    checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base/random/modernbert-base-v4-random-negatives-recall-seed42-b16a4/checkpoint-step-00004200
-    threshold: 0.078
+    checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base_weight1/random/modernbert-base-v4-random-negatives-recall-seed42-weight1-b16a8/checkpoint-step-00001742
+    threshold: 0.569
     endpoint: http://127.0.0.1:12004
-    selection_file: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base/random/modernbert-base-v4-random-negatives-recall-seed42-b16a4/deployment-selection.json
+    selection_file: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base_weight1/random/modernbert-base-v4-random-negatives-recall-seed42-weight1-b16a8/deployment-selection.json
