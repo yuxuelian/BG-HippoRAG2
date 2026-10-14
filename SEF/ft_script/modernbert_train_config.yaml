@@ -1,0 +1,15 @@
+extends: shared_train_config.yaml
+training:
+  base_model_path: SEF/model/ModernBERT-base
+  dataset_root: SEF/dataset/versions/v4/pairs
+  run_name: modernbert-base-v4-recall-seed42
+  max_length: 2048
+  expected_model_type: modernbert
+  # Explicit backend avoids a dependency on separately installed flash-attn.
+  attention_implementation: sdpa
+  gradient_checkpointing: true
+  # Keep the same effective batch of 64 as BERT, but reduce long-input microbatch.
+  train_batch_size: 8
+  eval_batch_size: 8
+  gradient_accumulation_steps: 8
+  mixed_precision: fp16
