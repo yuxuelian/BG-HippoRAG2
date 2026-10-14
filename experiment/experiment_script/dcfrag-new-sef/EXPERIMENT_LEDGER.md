@@ -53,8 +53,8 @@ P04—P08不是主结果缺项，不作为新增重跑理由。
 
 | ID | dataset/arm | 状态（首次登记） | 对应论文 | 具体输出指标 | 输出目录 |
 |---|---|---|---|---|---|
-| S01 | H/Native20/Dense/tau网格 | **进行中**：score1000/1000；QA部分，full summary无 | 表7 Native Hotpot各tau行；表5 Native+Dense正式.009行可复用 | EM/F1、ER/FCR、Recall1/2/5、coverage5/full5、AvgK、delete%、QA prompt/completion/total token、回退、调用/复用/计数 | `sef-test-sensitivity-01/hotpotqa/dense/` |
-| S02 | H/Native20/Random/tau网格 | 已排队，full未开始；10题旧prefix存在 | 表7若加Random面板；表5 Native+Random正式.2行可复用 | 同上 | `sef-test-sensitivity-01/hotpotqa/random/` |
+| S01 | H/Native20/Dense/tau网格 | **已完成full，审计通过**：score1000/1000、QA4000条件，1条length响应一次格式恢复；summary-1000.json已生成 | 表7 Native Hotpot各tau行；表5 Native+Dense正式.009行可复用 | EM/F1、ER/FCR、Recall1/2/5、coverage5/full5、AvgK、delete%、QA prompt/completion/total token、回退、调用/复用/计数 | `sef-test-sensitivity-01/hotpotqa/dense/` |
+| S02 | H/Native20/Random/tau网格 | **进行中**：full已开始，复用10题成功prefix | 表7若加Random面板；表5 Native+Random正式.2行可复用 | 同上 | `sef-test-sensitivity-01/hotpotqa/random/` |
 | S03 | W/Native20/Dense/tau网格 | 已排队，未开始 | 表7 Native 2Wiki各tau；表5正式Dense行 | 同上 | `sef-test-sensitivity-01/two_wiki/dense/` |
 | S04 | W/Native20/Random/tau网格 | 已排队，未开始 | 表7可选Random；表5正式Random行 | 同上 | `sef-test-sensitivity-01/two_wiki/random/` |
 | S05 | M/Native20/Dense/tau网格 | 已排队，未开始 | 表7 Native MuSiQue各tau；表5正式Dense行 | 同上 | `sef-test-sensitivity-01/musique/dense/` |
@@ -72,8 +72,8 @@ P04—P08不是主结果缺项，不作为新增重跑理由。
 
 | ID | arm标识 | H/W/M状态 | 执行脚本（目前状态） | 论文准确位置 | 输入/输出/依赖 |
 |---|---|---|---|---|---|
-| M01 | `native-dense-sef` | 进行中（敏感性复用）/排队/排队 | 43/44，**可运行** | 表5 Native `Top-20+Dense-SEF`三集指标；表4 Native20→DenseSEF行 | S01/S03/S05正式tau.009，不新增重复QA；输入原Native20，score新Dense |
-| M02 | `native-random-sef` | 排队/排队/排队 | 43/44，**可运行** | 表5 Native `Top-20+Random-SEF`三集 | S02/S04/S06正式tau.2复用；score新Random，不能用自身97.6%随机负例率替代实际检索删除率 |
+| M01 | `native-dense-sef` | **H已完成可复用**/W排队/M排队 | 43/44，**可运行** | 表5 Native `Top-20+Dense-SEF`三集指标；表4 Native20→DenseSEF行 | S01/S03/S05正式tau.009，不新增重复QA；输入原Native20，score新Dense |
+| M02 | `native-random-sef` | H进行中/W排队/M排队 | 43/44，**可运行** | 表5 Native `Top-20+Random-SEF`三集 | S02/S04/S06正式tau.2复用；score新Random，不能用自身97.6%随机负例率替代实际检索删除率 |
 | M03 | `dcd-dense-sef`（完整DCF-RAG） | 未开始/未开始/未开始 | 25评分+21 QA+22评分；**须适配独立队列**，不可整跑03旧总控 | 表2 `DCF-RAG`行；表5 DCD `Dense-SEF`行；表4 DCD-All→DenseSEF行；表8比较后者 | 输入**固定**DCD-All候选，不重新DCD检索；Dense.009，输出新score/最终集合/答案/usage |
 | M04 | `dcd-random-sef` | 未开始/未开始/未开始 | 25+21+22；**须适配**，27旧固定.2/BERT服务不可直跑 | 表5 DCD `Random-SEF`行；Dense-vs-Random正文 | 同一固定DCD池，Random.2；与M03同prompt/模型/候选ID/order |
 
