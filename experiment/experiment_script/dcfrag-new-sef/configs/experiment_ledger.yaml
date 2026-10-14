@@ -1,0 +1,59 @@
+schema_version: 1
+ledger: experiment/experiment_script/dcfrag-new-sef/EXPERIMENT_LEDGER.md
+manuscript: /home/kaibo/DCF-RAG/manuscript-zh.tex
+authorization:
+  instruction: 后续均无需进行smoke-1/10/100 所有脚本都直接进行full
+  classification: formal_sef_replacement_full
+  human_authorized_gate_skip: true
+  skipped_gates: [smoke-1, smoke-10, smoke-100]
+  mandatory_checks: [service_model_identity, frozen_input_identity, runtime_gold_isolation, output_ownership, per_item_resume, accounting_audit]
+  datasets: [hotpotqa, two_wiki, musique]
+  questions_per_arm: 1000
+  full_approval_needed_per_arm: false
+  excludes: [pure_DCD_parameters, pure_DCD_ablations, latency, external_baseline_reruns, test_threshold_selection]
+formal_thresholds:
+  dense: 0.009
+  random: 0.2
+sensitivity:
+  ids: [S01, S02, S03, S04, S05, S06]
+  runner: 44_run_test_sensitivity_full.py
+  worker: 43_test_threshold_sensitivity.py
+  root: experiment/experiment_results/sef-test-sensitivity-01
+  grids:
+    dense: [0.0, 0.003, 0.009, 0.03]
+    random: [0.0, 0.2, 0.569, 0.85]
+  changes_formal_threshold: false
+main_arms:
+  M01:
+    name: native-dense-sef
+    results_reused_from: sensitivity_formal_dense_tau
+    manuscript: [tab:budget-controls/Native/Top-20+Dense-SEF, tab:sef-resource/Native20-to-Dense-SEF]
+  M02:
+    name: native-random-sef
+    results_reused_from: sensitivity_formal_random_tau
+    manuscript: [tab:budget-controls/Native/Top-20+Random-SEF]
+  M03:
+    name: dcd-dense-sef
+    candidates: read_only_fixed_DCD_All
+    runtime_status: not_started_requires_queue_adaptation
+    manuscript: [tab:main/DCF-RAG, tab:budget-controls/DCD/Dense-SEF, tab:sef-resource/DCD-All-to-Dense-SEF, tab:stats/comparison]
+  M04:
+    name: dcd-random-sef
+    candidates: read_only_fixed_DCD_All
+    runtime_status: not_started_requires_queue_adaptation
+    manuscript: [tab:budget-controls/DCD/Random-SEF]
+controls:
+  C01: {name: native-at-xN, depends_on: M01, manuscript: 'tab:budget-controls/Native/Top-x_N(q)'}
+  C02: {name: native-at-xD, depends_on: M03, manuscript: 'tab:budget-controls/Native/Top-x_D(q)'}
+  C03: {name: dcd-prefix-at-xD, depends_on: M03, manuscript: 'tab:budget-controls/DCD/prefix-Top-x_D(q)'}
+preserved_tables: [tab:dcd, tab:sensitivity]
+optional_pending_scope:
+  S07: Fixed-DCD-pool Dense tau curve only if author retains DCD rows of tab:threshold-sensitivity; not automatically authorized by current grid budget.
+baseline_status:
+  native_top5_top10: historical_answer_paths_missing_requires_location_and_identity_audit
+  native_top20: reuse_verified_tau0_payloads
+  dcd_all: candidate_snapshot_available_old_paper_QA_path_requires_location
+paper_update:
+  after_full_audit_only: true
+  old_significance_not_presumed: true
+  no_version_narrative: true
