@@ -1,5 +1,5 @@
 # Local models and generated SEF artifacts
 model/
-dataset/
+/dataset/
 outputs/
 ft_script/__pycache__/
