@@ -14,7 +14,7 @@ from budget_control_runtime import prepare,owned_output,atomic,digest
 def main():
     p=argparse.ArgumentParser();p.add_argument('--dataset',choices=('hotpotqa','two_wiki','musique'),required=True)
     p.add_argument('--family',choices=('native','dcd'),required=True);p.add_argument('--source-dir',type=Path,required=True)
-    p.add_argument('--selection',type=Path,required=True);p.add_argument('--family',choices=('dense','random'),default='dense');p.add_argument('--endpoint',default=None)
+    p.add_argument('--model-family',choices=('dense','random'),default='dense');p.add_argument('--selection',type=Path,required=True);p.add_argument('--endpoint',default=None)
     p.add_argument('--limit',type=int,choices=(1,10,100,1000),default=1);p.add_argument('--workers',type=int,default=3)
     p.add_argument('--output',type=Path,required=True);p.add_argument('--execute',action='store_true');a=p.parse_args()
     if a.workers<1:raise ValueError('Invalid workers')
@@ -22,7 +22,7 @@ def main():
     if urlparse(a.endpoint).hostname not in ('127.0.0.1','localhost','::1'):raise ValueError('Local service only')
     output=owned_output(a.output,[a.source_dir]);sel=json.loads(a.selection.read_text())
     if sel['status']!='eligible_for_gated_runtime_test':raise ValueError('Unsafe deployment selection')
-    checkpoint=sel['selected']['checkpoint'];threshold=float(sel['selected']['threshold']);endpoint=a.endpoint or ('http://127.0.0.1:12003' if a.family=='dense' else 'http://127.0.0.1:12004');items,contract=prepare(a.source_dir,None,a.dataset,a.family,'all',a.limit)
+    checkpoint=sel['selected']['checkpoint'];threshold=float(sel['selected']['threshold']);endpoint=a.endpoint or ('http://127.0.0.1:12003' if a.model_family=='dense' else 'http://127.0.0.1:12004');items,contract=prepare(a.source_dir,None,a.dataset,a.family,'all',a.limit)
     import pyarrow.parquet as pq
     needed={k for r in items for k in r['pool']};texts={}
     for shard in (Path(contract['index_root'])/'chunk_embeddings').glob('*.parquet'):
