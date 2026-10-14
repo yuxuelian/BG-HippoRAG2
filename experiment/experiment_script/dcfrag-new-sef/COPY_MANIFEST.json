@@ -1,0 +1,630 @@
+{
+  "mode": "source copy only; no model calls; original scripts unchanged",
+  "files": [
+    {
+      "file": "01_run_end_to_end.py",
+      "source": "experiment/experiment_script/dcfrag/01_run_end_to_end.py",
+      "sha256": "484a799ab0e7071c903a2b0be8d15e149593b21419da1f59ea64679d21acc0f7",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "02_score_end_to_end.py",
+      "source": "experiment/experiment_script/dcfrag/02_score_end_to_end.py",
+      "sha256": "d890ce1a0bd9005fdc0f99207e1cff9394f448dfe45fc3f18aa2d331af1ad09d",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "03_run_2x2.py",
+      "source": "experiment/experiment_script/dcfrag/03_run_2x2.py",
+      "sha256": "c9a8c0b5756a535e1a11aa7014dd0cc2a54f5681f521083d86564f646816b75e",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "04_retry_failed_full.py",
+      "source": "experiment/experiment_script/dcfrag/04_retry_failed_full.py",
+      "sha256": "742bb811175f4bddac39fa0eb71f01f9a8199a4ff367c9f8292e9f0ceba9747a",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "05_collect_2x2.py",
+      "source": "experiment/experiment_script/dcfrag/05_collect_2x2.py",
+      "sha256": "0c42f4092f28b22e126942b3d9ea6880f5193391775587639cfdd5d67ad54b43",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "06_analyze_dcd_candidates.py",
+      "source": "experiment/experiment_script/dcfrag/06_analyze_dcd_candidates.py",
+      "sha256": "e7a58da5b709493f98a69ed3b8846381a07c899ea83f7e8ec08c61132c21c0a0",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "07_analyze_sef_hops.py",
+      "source": "experiment/experiment_script/dcfrag/07_analyze_sef_hops.py",
+      "sha256": "ff81af8d086c231c1b9e8717192654dd0af2467d2dde716416197e516e7b3290",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "08_paired_statistics.py",
+      "source": "experiment/experiment_script/dcfrag/08_paired_statistics.py",
+      "sha256": "97bc900c00ac7e8db6d42926c189a533b44c46cc60eb364da43dcbeeb49438d7",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "09_audit_comparability.py",
+      "source": "experiment/experiment_script/dcfrag/09_audit_comparability.py",
+      "sha256": "18f9bc3cc90907f2f319dfeb87f8d0ec6326645ab69d438a5295390294c95ac5",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "10_run_dcd_sensitivity.py",
+      "source": "experiment/experiment_script/dcfrag/10_run_dcd_sensitivity.py",
+      "sha256": "d72ae32763f998a79ee8d5049dbcb778feee89240f1f85f84fa67b85e71201f6",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "11_score_dcd_sensitivity.py",
+      "source": "experiment/experiment_script/dcfrag/11_score_dcd_sensitivity.py",
+      "sha256": "f0f48aa7e59f78971250d529fc4080f627e2746b4b57217e279fe298b6c0cdaa",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "12_replay_sensitivity_qa.py",
+      "source": "experiment/experiment_script/dcfrag/12_replay_sensitivity_qa.py",
+      "sha256": "78a9bbb756c8293709a0d0e1ea73cfa4dec16ceb340c7c6c9a804d6e73f01f6f",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "13_run_sorting_controls.py",
+      "source": "experiment/experiment_script/dcfrag/13_run_sorting_controls.py",
+      "sha256": "32eee712ec2f33cdc39c8939ed8f16e495ef2077782cf898a87d9876bfa2df39",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "14_run_fallback_control.py",
+      "source": "experiment/experiment_script/dcfrag/14_run_fallback_control.py",
+      "sha256": "14b792f34faf4e7afbcf783b0ce677315fb821640544708f14dc69546348cf8d",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "15_benchmark_sef_http.py",
+      "source": "experiment/experiment_script/dcfrag/15_benchmark_sef_http.py",
+      "sha256": "a1aa95ccaf8b2dc41d72bbbc058dde7770d7cb1103d2371b757867472f5d1ebf",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "16_benchmark_pipeline.py",
+      "source": "experiment/experiment_script/dcfrag/16_benchmark_pipeline.py",
+      "sha256": "92e60086958ea18cbeff1e9ee3e2cc5e277cddb29b99168dfb60aae4fabb8027",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "21_run_budget_control.py",
+      "source": "experiment/experiment_script/dcfrag/21_run_budget_control.py",
+      "sha256": "5431ce7b50db6e0a0bb13949e66628116b79d935cb3167b94049f6e92d82fec0",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "22_score_budget_control.py",
+      "source": "experiment/experiment_script/dcfrag/22_score_budget_control.py",
+      "sha256": "f26dc57edd38648bc869538d95d2efef4fe2baf9af084250f9feb4b501229282",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "23_summarize_budget_controls.py",
+      "source": "experiment/experiment_script/dcfrag/23_summarize_budget_controls.py",
+      "sha256": "c830993d99b3ff255eec9313f9cdc7faecfdffbb72fbe428f7656e14aad261f6",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "24_run_budget_acceptance.py",
+      "source": "experiment/experiment_script/dcfrag/24_run_budget_acceptance.py",
+      "sha256": "e454fca1118cb3169ca320dcb92f57e9e894048a7df6a9fe21f07b595844410c",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "25_filter_sef_model_control.py",
+      "source": "experiment/experiment_script/dcfrag/25_filter_sef_model_control.py",
+      "sha256": "12ba18aff6fa1da5bd89cc6b95e1f1c369df80bd60ceea8f6f0cc36e3319b958",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "26_summarize_sef_model_ablation.py",
+      "source": "experiment/experiment_script/dcfrag/26_summarize_sef_model_ablation.py",
+      "sha256": "1f87d0dbdeff40aed67f935cc087716d96865c9b88c5c4018f73c06d31ca8db8",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "27_run_unique_random_full.py",
+      "source": "experiment/experiment_script/dcfrag/27_run_unique_random_full.py",
+      "sha256": "da2b60741e8168d4f05dfb3685f0c39c61a48e94a35580b385b5b9b5ed0d89a8",
+      "role": "entry_point",
+      "contains_historical_bindings": true
+    },
+    {
+      "file": "28_retry_truncated_answer.py",
+      "source": "experiment/experiment_script/dcfrag/28_retry_truncated_answer.py",
+      "sha256": "d4e45aa8dab5adaa72656d9fa10e2e9473d37ef52ee8e09d2f9633013c8991be",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "29_install_fallback_result.py",
+      "source": "experiment/experiment_script/dcfrag/29_install_fallback_result.py",
+      "sha256": "f729a1f9eb9b9c322299c7bc0077aeb1ab85c015a7b69e932f3fd50b18fad9d9",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "30_collect_unique_configurations.py",
+      "source": "experiment/experiment_script/dcfrag/30_collect_unique_configurations.py",
+      "sha256": "d8295c52c4e143f4dba71caf4cd36b375479effa05afda887fee95f66fe678ba",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "31_replay_sef_threshold_sensitivity.py",
+      "source": "experiment/experiment_script/dcfrag/31_replay_sef_threshold_sensitivity.py",
+      "sha256": "d7115d1465b3e884c7e8228168a4fa05192de1b6f52074f9513476bc45fa5820",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "32_collect_threshold_sensitivity.py",
+      "source": "experiment/experiment_script/dcfrag/32_collect_threshold_sensitivity.py",
+      "sha256": "e1bdbd8e83db41664ea1e7644cda312781bd248d7be96068fba0e48f5f392223",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "33_run_threshold_full_dedup.py",
+      "source": "experiment/experiment_script/dcfrag/33_run_threshold_full_dedup.py",
+      "sha256": "b189df3db9f112465c6325e17418e519e3e89be2df007c5d6afcc6821d142d15",
+      "role": "entry_point",
+      "contains_historical_bindings": true
+    },
+    {
+      "file": "34_analyze_threshold_pareto.py",
+      "source": "experiment/experiment_script/dcfrag/34_analyze_threshold_pareto.py",
+      "sha256": "67e8826dbe457eeb4e0f2c8a5356feec0ff9de3888a0a89568d444de306ba390",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "35_run_native_matched_dcd_sef.py",
+      "source": "experiment/experiment_script/dcfrag/35_run_native_matched_dcd_sef.py",
+      "sha256": "2da923ac1e4e32981f38dfd4d06c5773d36ba09fc492e48d44dc964ffc09de17",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "36_paired_fair_context_stats.py",
+      "source": "experiment/experiment_script/dcfrag/36_paired_fair_context_stats.py",
+      "sha256": "bf3f308e8c748139153a36d9aeaf92727951ca1df7db2b91e2a31fa148a3efaf",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "37_paired_stats_dcd_sef_vs_native_top5.py",
+      "source": "experiment/experiment_script/dcfrag/37_paired_stats_dcd_sef_vs_native_top5.py",
+      "sha256": "8580f6aa3e193237a3900e780edac499d2c99584f199252e2ab32888c70ce459",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "38_run_dcd_sensitivity_full_resilient.py",
+      "source": "experiment/experiment_script/dcfrag/38_run_dcd_sensitivity_full_resilient.py",
+      "sha256": "406e56d9d4708301b0514157657c530059c5403076c0e7cf31f1d1f236e3a0fd",
+      "role": "entry_point",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "analyze_dcd_candidates.py",
+      "source": "experiment/experiment_script/dcfrag/analyze_dcd_candidates.py",
+      "sha256": "da8b50b97f591da651a813ec2f8308df84e5c3abc6e4877106b1573461cd30fc",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "analyze_sef_hops.py",
+      "source": "experiment/experiment_script/dcfrag/analyze_sef_hops.py",
+      "sha256": "303defa14ad8994a0c073678fc9ee2718bfbc3b61ab0ef1a9d2443cc8e5fe1fa",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "audit_baseline_comparability.py",
+      "source": "experiment/experiment_script/dcfrag/audit_baseline_comparability.py",
+      "sha256": "ebf27f4a567a47c8af79a10631ce87c7a1b3ca071ba2a50d6fd11ae8354d555a",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "benchmark_pipeline.py",
+      "source": "experiment/experiment_script/dcfrag/benchmark_pipeline.py",
+      "sha256": "612fed10f7320808885b22c5eb7e653ccca9b557e768b2d040a7c8f48f9f48b9",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "benchmark_sef_runtime.py",
+      "source": "experiment/experiment_script/dcfrag/benchmark_sef_runtime.py",
+      "sha256": "80306af9ccbc3c5409eef6bc9d36ca0c372bf5b1974f98c0c0aee2730183239a",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "budget_control_runtime.py",
+      "source": "experiment/experiment_script/dcfrag/budget_control_runtime.py",
+      "sha256": "7f36cff8459a43d53e0a170259f392ab894671dfcccd80f8ab5bf56c246e0e71",
+      "role": "shared_dependency",
+      "contains_historical_bindings": true
+    },
+    {
+      "file": "collect_2x2_metrics.py",
+      "source": "experiment/experiment_script/dcfrag/collect_2x2_metrics.py",
+      "sha256": "81a0788c05c08a03c292b61bb9f4e58a1062a7b890349449eff14fc21ae022c1",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "conditional_qa_recovery.py",
+      "source": "experiment/experiment_script/dcfrag/conditional_qa_recovery.py",
+      "sha256": "512e5d7ea289fa86b0234e4b88874fc0af865e92931fca66e98798d40558980a",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "offline_analysis_common.py",
+      "source": "experiment/experiment_script/dcfrag/offline_analysis_common.py",
+      "sha256": "75de35718ff8571c316e4c6b48c9c2c1af21ff06d1a206665026b9a8f99a819a",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "paired_statistics.py",
+      "source": "experiment/experiment_script/dcfrag/paired_statistics.py",
+      "sha256": "59db2f3f96e8c42766bed505b292e2a74239c81eafc1a2723b9429bdd5eebd5b",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "qa_answer_protocol.py",
+      "source": "experiment/experiment_script/dcfrag/qa_answer_protocol.py",
+      "sha256": "8fe205f9ab5de6a0e90703f8855bbc39a76132c5014dfd7c471ee5391d51e63e",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "replay_sensitivity_qa.py",
+      "source": "experiment/experiment_script/dcfrag/replay_sensitivity_qa.py",
+      "sha256": "b162d112aafbdda2be35bd3b500574369c70e58d83e25153bbd8b84e5bdd08b0",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "retry_failed_full.py",
+      "source": "experiment/experiment_script/dcfrag/retry_failed_full.py",
+      "sha256": "e744d25cebba879c2ab5aee77c35c37913ee7ce46916e9dfde51d2047d8db598",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "run_2x2_acceptance.py",
+      "source": "experiment/experiment_script/dcfrag/run_2x2_acceptance.py",
+      "sha256": "95bdbf985c93b13a423a76dcf6068d840846ee512435b7ab8bcd13e9474c8802",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "run_candidate_processing_controls.py",
+      "source": "experiment/experiment_script/dcfrag/run_candidate_processing_controls.py",
+      "sha256": "e3725cc21df04c97f46379d18c1817eb9239b4a0f4881c19da7763afe82dd3ef",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "run_dcd_sensitivity.py",
+      "source": "experiment/experiment_script/dcfrag/run_dcd_sensitivity.py",
+      "sha256": "1c0a226a4cfa316b2c2dec76fcf4f37e2a115478706b70838ba2c9d6781cfd41",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "run_end_to_end_full.py",
+      "source": "experiment/experiment_script/dcfrag/run_end_to_end_full.py",
+      "sha256": "141be5cf43f006432ca301ef1966bc4f7dc45b256805638e62a55bd76d244ff0",
+      "role": "shared_dependency",
+      "contains_historical_bindings": true
+    },
+    {
+      "file": "run_sef_fallback_control.py",
+      "source": "experiment/experiment_script/dcfrag/run_sef_fallback_control.py",
+      "sha256": "b45921f5ada70db7c31556f4a18632ea19951d4679c89126b674302fc484a743",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "runner_support.py",
+      "source": "experiment/experiment_script/dcfrag/runner_support.py",
+      "sha256": "b3c0fa0c8e8b71071afdc1ccd91a9b13d51e6f41cc1ae07608689e67aad0556f",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "score_dcd_sensitivity.py",
+      "source": "experiment/experiment_script/dcfrag/score_dcd_sensitivity.py",
+      "sha256": "d9afa1ce7ec7f1020e8c363e62870887d12f7f07f7260f9b73c57defe039ecfa",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "score_end_to_end_full.py",
+      "source": "experiment/experiment_script/dcfrag/score_end_to_end_full.py",
+      "sha256": "24422b2fb4e779aee3697c64f718c45ec2f34db9351cb734bc44f2161d8d2720",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    },
+    {
+      "file": "truncation_fallback.py",
+      "source": "experiment/experiment_script/dcfrag/truncation_fallback.py",
+      "sha256": "f8f8de2dda284152778c3424d577f8ea265e61ae3912696cb13169e906a9d472",
+      "role": "shared_dependency",
+      "contains_historical_bindings": false
+    }
+  ],
+  "excludes": [
+    "__pycache__",
+    "runtime outputs",
+    "logs"
+  ],
+  "warning": "Historical orchestration uses old source/output/checkpoint paths; must adapt before executing. New model config does not retroactively rewrite old runners.",
+  "post_adaptation_sha256": [
+    {
+      "file": "01_run_end_to_end.py",
+      "sha256": "484a799ab0e7071c903a2b0be8d15e149593b21419da1f59ea64679d21acc0f7"
+    },
+    {
+      "file": "02_score_end_to_end.py",
+      "sha256": "d890ce1a0bd9005fdc0f99207e1cff9394f448dfe45fc3f18aa2d331af1ad09d"
+    },
+    {
+      "file": "03_run_2x2.py",
+      "sha256": "c9a8c0b5756a535e1a11aa7014dd0cc2a54f5681f521083d86564f646816b75e"
+    },
+    {
+      "file": "04_retry_failed_full.py",
+      "sha256": "742bb811175f4bddac39fa0eb71f01f9a8199a4ff367c9f8292e9f0ceba9747a"
+    },
+    {
+      "file": "05_collect_2x2.py",
+      "sha256": "0c42f4092f28b22e126942b3d9ea6880f5193391775587639cfdd5d67ad54b43"
+    },
+    {
+      "file": "06_analyze_dcd_candidates.py",
+      "sha256": "e7a58da5b709493f98a69ed3b8846381a07c899ea83f7e8ec08c61132c21c0a0"
+    },
+    {
+      "file": "07_analyze_sef_hops.py",
+      "sha256": "ff81af8d086c231c1b9e8717192654dd0af2467d2dde716416197e516e7b3290"
+    },
+    {
+      "file": "08_paired_statistics.py",
+      "sha256": "97bc900c00ac7e8db6d42926c189a533b44c46cc60eb364da43dcbeeb49438d7"
+    },
+    {
+      "file": "09_audit_comparability.py",
+      "sha256": "18f9bc3cc90907f2f319dfeb87f8d0ec6326645ab69d438a5295390294c95ac5"
+    },
+    {
+      "file": "10_run_dcd_sensitivity.py",
+      "sha256": "d72ae32763f998a79ee8d5049dbcb778feee89240f1f85f84fa67b85e71201f6"
+    },
+    {
+      "file": "11_score_dcd_sensitivity.py",
+      "sha256": "f0f48aa7e59f78971250d529fc4080f627e2746b4b57217e279fe298b6c0cdaa"
+    },
+    {
+      "file": "12_replay_sensitivity_qa.py",
+      "sha256": "78a9bbb756c8293709a0d0e1ea73cfa4dec16ceb340c7c6c9a804d6e73f01f6f"
+    },
+    {
+      "file": "13_run_sorting_controls.py",
+      "sha256": "32eee712ec2f33cdc39c8939ed8f16e495ef2077782cf898a87d9876bfa2df39"
+    },
+    {
+      "file": "14_run_fallback_control.py",
+      "sha256": "14b792f34faf4e7afbcf783b0ce677315fb821640544708f14dc69546348cf8d"
+    },
+    {
+      "file": "15_benchmark_sef_http.py",
+      "sha256": "a1aa95ccaf8b2dc41d72bbbc058dde7770d7cb1103d2371b757867472f5d1ebf"
+    },
+    {
+      "file": "16_benchmark_pipeline.py",
+      "sha256": "92e60086958ea18cbeff1e9ee3e2cc5e277cddb29b99168dfb60aae4fabb8027"
+    },
+    {
+      "file": "21_run_budget_control.py",
+      "sha256": "5431ce7b50db6e0a0bb13949e66628116b79d935cb3167b94049f6e92d82fec0"
+    },
+    {
+      "file": "22_score_budget_control.py",
+      "sha256": "9773061148275265e2d5957f8836532a7f68c44ac39dd7e39998defa63ea55d8"
+    },
+    {
+      "file": "23_summarize_budget_controls.py",
+      "sha256": "86b48872307eaab5189cb12a1b77843245a929b538854d52e07fe1a16bbc4c16"
+    },
+    {
+      "file": "24_run_budget_acceptance.py",
+      "sha256": "e454fca1118cb3169ca320dcb92f57e9e894048a7df6a9fe21f07b595844410c"
+    },
+    {
+      "file": "25_filter_sef_model_control.py",
+      "sha256": "12ba18aff6fa1da5bd89cc6b95e1f1c369df80bd60ceea8f6f0cc36e3319b958"
+    },
+    {
+      "file": "26_summarize_sef_model_ablation.py",
+      "sha256": "f404f13368c90e4b096748d37373e44a67a2918d55f40880c44517fa22bfe269"
+    },
+    {
+      "file": "27_run_unique_random_full.py",
+      "sha256": "da2b60741e8168d4f05dfb3685f0c39c61a48e94a35580b385b5b9b5ed0d89a8"
+    },
+    {
+      "file": "28_retry_truncated_answer.py",
+      "sha256": "d4e45aa8dab5adaa72656d9fa10e2e9473d37ef52ee8e09d2f9633013c8991be"
+    },
+    {
+      "file": "29_install_fallback_result.py",
+      "sha256": "f729a1f9eb9b9c322299c7bc0077aeb1ab85c015a7b69e932f3fd50b18fad9d9"
+    },
+    {
+      "file": "30_collect_unique_configurations.py",
+      "sha256": "d8295c52c4e143f4dba71caf4cd36b375479effa05afda887fee95f66fe678ba"
+    },
+    {
+      "file": "31_replay_sef_threshold_sensitivity.py",
+      "sha256": "d7115d1465b3e884c7e8228168a4fa05192de1b6f52074f9513476bc45fa5820"
+    },
+    {
+      "file": "32_collect_threshold_sensitivity.py",
+      "sha256": "e1bdbd8e83db41664ea1e7644cda312781bd248d7be96068fba0e48f5f392223"
+    },
+    {
+      "file": "33_run_threshold_full_dedup.py",
+      "sha256": "b189df3db9f112465c6325e17418e519e3e89be2df007c5d6afcc6821d142d15"
+    },
+    {
+      "file": "34_analyze_threshold_pareto.py",
+      "sha256": "67e8826dbe457eeb4e0f2c8a5356feec0ff9de3888a0a89568d444de306ba390"
+    },
+    {
+      "file": "35_run_native_matched_dcd_sef.py",
+      "sha256": "2da923ac1e4e32981f38dfd4d06c5773d36ba09fc492e48d44dc964ffc09de17"
+    },
+    {
+      "file": "36_paired_fair_context_stats.py",
+      "sha256": "cada5f9a5500e324b54ef117f68822b513f82e236d3aa9b5d1cbfaf5d846ef01"
+    },
+    {
+      "file": "37_paired_stats_dcd_sef_vs_native_top5.py",
+      "sha256": "2cb830af08a37dffce9c57fca102d4be8fce5122813dc6155deb73a8b50de8fc"
+    },
+    {
+      "file": "38_run_dcd_sensitivity_full_resilient.py",
+      "sha256": "406e56d9d4708301b0514157657c530059c5403076c0e7cf31f1d1f236e3a0fd"
+    },
+    {
+      "file": "analyze_dcd_candidates.py",
+      "sha256": "da8b50b97f591da651a813ec2f8308df84e5c3abc6e4877106b1573461cd30fc"
+    },
+    {
+      "file": "analyze_sef_hops.py",
+      "sha256": "303defa14ad8994a0c073678fc9ee2718bfbc3b61ab0ef1a9d2443cc8e5fe1fa"
+    },
+    {
+      "file": "audit_baseline_comparability.py",
+      "sha256": "ebf27f4a567a47c8af79a10631ce87c7a1b3ca071ba2a50d6fd11ae8354d555a"
+    },
+    {
+      "file": "benchmark_pipeline.py",
+      "sha256": "612fed10f7320808885b22c5eb7e653ccca9b557e768b2d040a7c8f48f9f48b9"
+    },
+    {
+      "file": "benchmark_sef_runtime.py",
+      "sha256": "80306af9ccbc3c5409eef6bc9d36ca0c372bf5b1974f98c0c0aee2730183239a"
+    },
+    {
+      "file": "budget_control_runtime.py",
+      "sha256": "398eafe6f8ab4336362cb86957d5f7db0eaa9b348a5884d41c605aadd08f2c4f"
+    },
+    {
+      "file": "collect_2x2_metrics.py",
+      "sha256": "81a0788c05c08a03c292b61bb9f4e58a1062a7b890349449eff14fc21ae022c1"
+    },
+    {
+      "file": "conditional_qa_recovery.py",
+      "sha256": "512e5d7ea289fa86b0234e4b88874fc0af865e92931fca66e98798d40558980a"
+    },
+    {
+      "file": "offline_analysis_common.py",
+      "sha256": "75de35718ff8571c316e4c6b48c9c2c1af21ff06d1a206665026b9a8f99a819a"
+    },
+    {
+      "file": "paired_statistics.py",
+      "sha256": "59db2f3f96e8c42766bed505b292e2a74239c81eafc1a2723b9429bdd5eebd5b"
+    },
+    {
+      "file": "qa_answer_protocol.py",
+      "sha256": "8fe205f9ab5de6a0e90703f8855bbc39a76132c5014dfd7c471ee5391d51e63e"
+    },
+    {
+      "file": "replay_sensitivity_qa.py",
+      "sha256": "b162d112aafbdda2be35bd3b500574369c70e58d83e25153bbd8b84e5bdd08b0"
+    },
+    {
+      "file": "retry_failed_full.py",
+      "sha256": "e744d25cebba879c2ab5aee77c35c37913ee7ce46916e9dfde51d2047d8db598"
+    },
+    {
+      "file": "run_2x2_acceptance.py",
+      "sha256": "95bdbf985c93b13a423a76dcf6068d840846ee512435b7ab8bcd13e9474c8802"
+    },
+    {
+      "file": "run_candidate_processing_controls.py",
+      "sha256": "e3725cc21df04c97f46379d18c1817eb9239b4a0f4881c19da7763afe82dd3ef"
+    },
+    {
+      "file": "run_dcd_sensitivity.py",
+      "sha256": "1c0a226a4cfa316b2c2dec76fcf4f37e2a115478706b70838ba2c9d6781cfd41"
+    },
+    {
+      "file": "run_end_to_end_full.py",
+      "sha256": "141be5cf43f006432ca301ef1966bc4f7dc45b256805638e62a55bd76d244ff0"
+    },
+    {
+      "file": "run_sef_fallback_control.py",
+      "sha256": "b45921f5ada70db7c31556f4a18632ea19951d4679c89126b674302fc484a743"
+    },
+    {
+      "file": "runner_support.py",
+      "sha256": "b3c0fa0c8e8b71071afdc1ccd91a9b13d51e6f41cc1ae07608689e67aad0556f"
+    },
+    {
+      "file": "score_dcd_sensitivity.py",
+      "sha256": "d9afa1ce7ec7f1020e8c363e62870887d12f7f07f7260f9b73c57defe039ecfa"
+    },
+    {
+      "file": "score_end_to_end_full.py",
+      "sha256": "24422b2fb4e779aee3697c64f718c45ec2f34db9351cb734bc44f2161d8d2720"
+    },
+    {
+      "file": "truncation_fallback.py",
+      "sha256": "f8f8de2dda284152778c3424d577f8ea265e61ae3912696cb13169e906a9d472"
+    }
+  ],
+  "adaptation_commit_pending": true
+}

@@ -1,0 +1,21 @@
+# Verified validation-only selections; no runtime promotion or QA execution yet.
+input_protocol:
+  format: '<question>{question}</question><context>{context}</context>'
+  max_length: 2048
+  tokenizer: ModernBERT-base
+  truncation_policy: requires_explicit_review_before_runtime
+selection:
+  overall_positive_recall: 0.98
+  minimum_group_positive_recall: 0.95
+  source: saved validation probabilities, all 19 checkpoints verified
+models:
+  dense:
+    checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base/dense/modernbert-base-v4-recall-seed42-b16a4/checkpoint-step-00003360
+    threshold: 0.006
+    endpoint: http://127.0.0.1:12003
+    selection_file: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base/dense/modernbert-base-v4-recall-seed42-b16a4/deployment-selection.json
+  random:
+    checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base/random/modernbert-base-v4-random-negatives-recall-seed42-b16a4/checkpoint-step-00004200
+    threshold: 0.078
+    endpoint: http://127.0.0.1:12004
+    selection_file: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base/random/modernbert-base-v4-random-negatives-recall-seed42-b16a4/deployment-selection.json
