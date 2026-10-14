@@ -14,7 +14,7 @@ def args():
     p=argparse.ArgumentParser()
     p.add_argument('--host',default='127.0.0.1');p.add_argument('--port',type=int,default=12003)
     p.add_argument('--checkpoint',type=Path,required=True);p.add_argument('--device',default='cuda:0')
-    p.add_argument('--max-length',type=int,default=2048);p.add_argument('--batch-size',type=int,default=10)
+    p.add_argument('--max-length',type=int,default=2048);p.add_argument('--batch-size',type=int,default=4)
     p.add_argument('--batch-wait-ms',type=int,default=100);p.add_argument('--idle-unload-seconds',type=int,default=120)
     return p.parse_args()
 
@@ -65,7 +65,7 @@ class Engine:
         if 'error'in item:raise RuntimeError(item['error'])
         return item['response']
     def status(self):
-        return {'status':'ok','loaded':self.model is not None,'checkpoint':str(self.a.checkpoint),'device':self.a.device,'queue_size':self.q.qsize(),'requests':self.requests,'batches':self.batches,'recent_batch_sizes':self.batch_sizes[-20:],'dynamic_batching':{'max_wait_ms':self.a.batch_wait_ms,'max_batch_size':self.a.batch_size},'idle_unload_seconds':self.a.idle_unload_seconds}
+        return {'status':'ok','model_type':'modernbert','max_length':self.a.max_length,'loaded':self.model is not None,'checkpoint':str(self.a.checkpoint),'device':self.a.device,'queue_size':self.q.qsize(),'requests':self.requests,'batches':self.batches,'recent_batch_sizes':self.batch_sizes[-20:],'dynamic_batching':{'max_wait_ms':self.a.batch_wait_ms,'max_batch_size':self.a.batch_size},'idle_unload_seconds':self.a.idle_unload_seconds}
 
 class Handler(BaseHTTPRequestHandler):
     engine:Engine=None
@@ -87,7 +87,7 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self,*_):pass
 
 def main():
-    a=args();Handler.engine=Engine(a);server=ThreadingHTTPServer((a.host,a.port),Handler);Handler.engine.shutdown_callback=server.shutdown
+    a=args();a.checkpoint=a.checkpoint.resolve();Handler.engine=Engine(a);server=ThreadingHTTPServer((a.host,a.port),Handler);Handler.engine.shutdown_callback=server.shutdown
     try:server.serve_forever()
     finally:Handler.engine.running=False;Handler.engine._unload();server.server_close()
 if __name__=='__main__':main()

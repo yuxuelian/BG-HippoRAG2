@@ -15,8 +15,8 @@ import yaml
 
 SCRIPTS = Path(__file__).resolve().parent
 ROOT = SCRIPTS.parents[2]
-# Historical result ownership stays unchanged across source-only migration.
-OWNER = ROOT / 'experiment/sef-budget-controls'
+# Isolated ownership for the replacement-SEF suite.
+OWNER = ROOT / 'experiment/experiment_results/dcfrag-new-sef'
 sys.path.insert(0, str(SCRIPTS))
 from qa_answer_protocol import extract_final_answer
 
