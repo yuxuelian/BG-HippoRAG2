@@ -16,9 +16,9 @@ configs/selected_sef_models.yaml：Dense step3360 tau.006，Random step4200 tau.
 
 1. 将脚本导入/子进程入口改为本目录副本（不能自动退回原dcfrag）。
 2. 为每个实验建立experiment/organized/<name>/独立输出归属，原候选/索引只读；不能写入历史结果目录。
-3. 实现ModernBERT2048独立推理服务；旧BERT服务默认512，不能只换checkpoint不改长度/注意力与请求身份。
-4. Dense/Random分别使用所选阈值.006/.078，不沿用旧.2；tokenizer重新审计runtime长度，明确超长处理。
+3. ModernBERT2048推理服务为`modernbert_inference_service.py`，不复用旧BERT服务；服务拒绝超2048输入，不静默截断。
+4. Dense/Random分别使用所选阈值.006/.078，不沿用旧.2；tokenizer与runtime长度需重新审计。25_filter_sef_model_control.py已支持两组选择文件、阈值和ModernBERT服务。
 5. 禁止复用旧SEF分数/旧QA答案当新SEF结果；若只重过滤可只读复用同一候选，DCD-All为同池基线。
 6. 配置现场QA模型/双GPU路由和thinking=false，执行固定前缀1/10/100审计后申请full。时延不属于本论文必测项。
 
-除非明确只作纯候选DCD检索重放，不因为名字DCD-All而略过这份绑定审查。此副本包含全部相关依赖，后续按本README分阶段改造，不能把复制完成说成实验完成。
+除非明确只作纯候选DCD检索重放，不因为名字DCD-All而略过这份绑定审查。此副本包含全部相关依赖，后续按本README分阶段改造，不能把复制完成说成实验完成。当前仅完成入口/服务适配和语法检查，未启动新SEF RAG实验。
