@@ -54,9 +54,9 @@ P04—P08不是主结果缺项，不作为新增重跑理由。
 | ID | dataset/arm | 状态（首次登记） | 对应论文 | 具体输出指标 | 输出目录 |
 |---|---|---|---|---|---|
 | S01 | H/Native20/Dense/tau网格 | **已完成full，审计通过**：score1000/1000、QA4000条件，1条length响应一次格式恢复；summary-1000.json已生成 | 表7 Native Hotpot各tau行；表5 Native+Dense正式.009行可复用 | EM/F1、ER/FCR、Recall1/2/5、coverage5/full5、AvgK、delete%、QA prompt/completion/total token、回退、调用/复用/计数 | `sef-test-sensitivity-01/hotpotqa/dense/` |
-| S02 | H/Native20/Random/tau网格 | **进行中**：full已开始，复用10题成功prefix | 表7若加Random面板；表5 Native+Random正式.2行可复用 | 同上 | `sef-test-sensitivity-01/hotpotqa/random/` |
-| S03 | W/Native20/Dense/tau网格 | 已排队，未开始 | 表7 Native 2Wiki各tau；表5正式Dense行 | 同上 | `sef-test-sensitivity-01/two_wiki/dense/` |
-| S04 | W/Native20/Random/tau网格 | 已排队，未开始 | 表7可选Random；表5正式Random行 | 同上 | `sef-test-sensitivity-01/two_wiki/random/` |
+| S02 | H/Native20/Random/tau网格 | **已完成full，待统一审计**：score1000、QA4000条件，summary-1000.json存在 | 表7若加Random面板；表5 Native+Random正式.2行可复用 | 同上 | `sef-test-sensitivity-01/hotpotqa/random/` |
+| S03 | W/Native20/Dense/tau网格 | **已完成full，待统一审计**：score1000、QA4000条件，summary-1000.json存在；1次格式恢复 | 表7 Native 2Wiki各tau；表5正式Dense行 | 同上 | `sef-test-sensitivity-01/two_wiki/dense/` |
+| S04 | W/Native20/Random/tau网格 | **进行中**：score1000，QA510/4000条件（实时快照），summary尚无 | 表7可选Random；表5正式Random行 | 同上 | `sef-test-sensitivity-01/two_wiki/random/` |
 | S05 | M/Native20/Dense/tau网格 | 已排队，未开始 | 表7 Native MuSiQue各tau；表5正式Dense行 | 同上 | `sef-test-sensitivity-01/musique/dense/` |
 | S06 | M/Native20/Random/tau网格 | 已排队，未开始 | 表7可选Random；表5正式Random行 | 同上 | `sef-test-sensitivity-01/musique/random/` |
 
@@ -72,10 +72,10 @@ P04—P08不是主结果缺项，不作为新增重跑理由。
 
 | ID | arm标识 | H/W/M状态 | 执行脚本（目前状态） | 论文准确位置 | 输入/输出/依赖 |
 |---|---|---|---|---|---|
-| M01 | `native-dense-sef` | **H已完成可复用**/W排队/M排队 | 43/44，**可运行** | 表5 Native `Top-20+Dense-SEF`三集指标；表4 Native20→DenseSEF行 | S01/S03/S05正式tau.009，不新增重复QA；输入原Native20，score新Dense |
-| M02 | `native-random-sef` | H进行中/W排队/M排队 | 43/44，**可运行** | 表5 Native `Top-20+Random-SEF`三集 | S02/S04/S06正式tau.2复用；score新Random，不能用自身97.6%随机负例率替代实际检索删除率 |
-| M03 | `dcd-dense-sef`（完整DCF-RAG） | 未开始/未开始/未开始 | 25评分+21 QA+22评分；**须适配独立队列**，不可整跑03旧总控 | 表2 `DCF-RAG`行；表5 DCD `Dense-SEF`行；表4 DCD-All→DenseSEF行；表8比较后者 | 输入**固定**DCD-All候选，不重新DCD检索；Dense.009，输出新score/最终集合/答案/usage |
-| M04 | `dcd-random-sef` | 未开始/未开始/未开始 | 25+21+22；**须适配**，27旧固定.2/BERT服务不可直跑 | 表5 DCD `Random-SEF`行；Dense-vs-Random正文 | 同一固定DCD池，Random.2；与M03同prompt/模型/候选ID/order |
+| M01 | `native-dense-sef` | H已完成/W已完成待审计/M排队 | 43/44，**可运行** | 表5 Native `Top-20+Dense-SEF`三集指标；表4 Native20→DenseSEF行 | S01/S03/S05正式tau.009，不新增重复QA；输入原Native20，score新Dense |
+| M02 | `native-random-sef` | H已完成待审计/W进行中/M排队 | 43/44，**可运行** | 表5 Native `Top-20+Random-SEF`三集 | S02/S04/S06正式tau.2复用；score新Random，不能用自身97.6%随机负例率替代实际检索删除率 |
+| M03 | `dcd-dense-sef`（完整DCF-RAG） | 已排队，等待S全完成/H-W-M均未执行 | **45_run_sef_followup_arm.py + 46_queue_sef_followup_full.py已适配**，不使用03旧总控 | 表2 `DCF-RAG`行；表5 DCD `Dense-SEF`行；表4 DCD-All→DenseSEF行；表8比较后者 | 输入**固定**DCD-All候选，不重新DCD检索；Dense.009，输出新score/最终集合/答案/usage |
+| M04 | `dcd-random-sef` | 已排队，等待S全完成/H-W-M均未执行 | **45+46已适配**，不使用27旧BERT总控 | 表5 DCD `Random-SEF`行；Dense-vs-Random正文 | 同一固定DCD池，Random.2；与M03同prompt/模型/候选ID/order |
 
 单阈值主实验总12组/12000 QA条件，其中M01/M02共6000条件在S组正式tau已计算/排队，可复用，不再追加；M03/M04仍6000条件。新SEF不能复用旧BERT score或未经完整payload身份验证的答案。
 
@@ -85,9 +85,9 @@ x_N(q)=M01实际保留数量；x_D(q)=M03实际保留数量。数量由新SEF决
 
 | ID | arm | 状态 | 脚本（目前状态） | 表格/指标 | 依赖与必要性 |
 |---|---|---|---|---|---|
-| C01 | Native `Top-x_N(q)` | 未开始，等M01 | 21_run_budget_control.py(mode matched)→22；**须核验新output/指纹** | 表5 Native `Top-x_N(q)`EM/F1/E-R/FCR、AvgK/prompt/n | 原Native排序取新M01数量；只QA不检索 |
-| C02 | Native `Top-x_D(q)` | 未开始，等M03 | 35_run_native_matched_dcd_sef.py→22；**须适配** | 表5 Native `Top-x_D(q)`；公平比较正文/CI | 原Native排序取新M03数量；是SEF预算控制，不是DCD参数实验 |
-| C03 | 固定DCD合并顺序 `Top-x_D(q)` | 未开始，等M03 | 21(mode matched,family dcd)→22；**须核验** | 表5 DCD `合并顺序Top-x_D(q)`同6指标 | 固定DCD池前缀取新数量，与M03比较监督选择；不重新DCD算法 |
+| C01 | Native `Top-x_N(q)` | 已排队，等待S/M | **45(native-at-xN)+46已适配** | 表5 Native `Top-x_N(q)`EM/F1/E-R/FCR、AvgK/prompt/n | 原Native排序取新M01数量；只QA不检索 |
+| C02 | Native `Top-x_D(q)` | 已排队，等待S/M03 | **45(native-at-xD)+46已适配** | 表5 Native `Top-x_D(q)`；公平比较正文/CI | 原Native排序取新M03数量；是SEF预算控制，不是DCD参数实验 |
+| C03 | 固定DCD合并顺序 `Top-x_D(q)` | 已排队，等待S/M03 | **45(dcd-prefix-at-xD)+46已适配** | 表5 DCD `合并顺序Top-x_D(q)`同6指标 | 固定DCD池前缀取新数量，与M03比较监督选择；不重新DCD算法 |
 
 最多9组/9000 QA，合法相同payload成功结果核验可减调用。不能删除C02/C03却保留论文『逐题等数量』完整系统结论。所有C只对Dense部署计数，与当前11行表一致，不额外扩大Random动态控制。
 
