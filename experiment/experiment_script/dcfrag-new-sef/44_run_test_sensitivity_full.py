@@ -66,7 +66,7 @@ def main():
                     with (owner/'logs'/f'{ds}-{family}-full.log').open('a') as log:
                         command=[sys.executable,'-u',str(owner/'scripts/43_test_threshold_sensitivity.py'),
                             '--dataset',ds,'--model-family',family,'--limit','1000','--workers','5',
-                            '--run-id',a.run_id,'--execute']
+                            '--run-id',a.run_id,'--resume-format-repair','--execute']
                         result=subprocess.run(command,cwd=ROOT,env=env,stdout=log,stderr=subprocess.STDOUT)
                     if result.returncode:raise RuntimeError('Full arm failed; inspect log')
                     summary=json.loads(target.read_text())

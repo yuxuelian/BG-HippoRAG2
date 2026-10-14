@@ -15,6 +15,7 @@ import pyarrow.parquet as pq
 import requests
 import yaml
 from qa_answer_protocol import extract_final_answer
+from sensitivity_format_recovery import recovery_payload, parse_recovery
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / 'SEF').is_dir() and (p / 'experiment').is_dir())
 SYSTEM = 'Answer the question using the supplied context. Return only Answer: followed by a concise answer. Do not provide reasoning, analysis, explanations, or a thinking trace.'
@@ -52,6 +53,7 @@ def main():
     p.add_argument('--endpoint', default='http://127.0.0.1:12005')
     p.add_argument('--workers', type=int, default=5)
     p.add_argument('--execute', action='store_true')
+    p.add_argument('--resume-format-repair', action='store_true', help='Keep audited normal-request contract; add one capped-output recovery')
     a = p.parse_args()
     if a.workers < 1 or not all(c.isalnum() or c in '-_' for c in a.run_id): raise ValueError('Invalid run/workers')
     owner = ROOT / 'experiment/experiment_results' / a.run_id
@@ -95,8 +97,15 @@ def main():
     fp = digest(contract)
     folder = owner / a.dataset / a.model_family
     old = folder / 'contract.json'
-    if old.exists() and json.loads(old.read_text()) != contract: raise ValueError('Changed contract; use new run ID')
-    atomic(old, contract)
+    if old.exists() and json.loads(old.read_text()) != contract:
+        prior = json.loads(old.read_text())
+        if not a.resume_format_repair or {k:v for k,v in prior.items() if k!='script_sha256'} != {k:v for k,v in contract.items() if k!='script_sha256'}:
+            raise ValueError('Changed contract; use new run ID')
+        atomic(folder/'format-repair-provenance.json', {'original_script_sha256':prior['script_sha256'],
+               'repair_script_sha256':contract['script_sha256'], 'policy':'normal requests unchanged; one capped-response format recovery; no answer selection'})
+        contract=prior; fp=digest(contract)
+    else:
+        atomic(old, contract)
     atomic(folder / f'plan-{a.limit}.json', {'n': a.limit, 'workers': a.workers, 'canonical_ids_sha256': digest([i['id'] for i in inputs]),
            'max_new_sef_requests': 20 * a.limit, 'max_qa_conditions': 4 * a.limit})
     if not a.execute: print(json.dumps({'status': 'planned', 'n': a.limit, 'folder': str(folder)})); return
@@ -143,18 +152,44 @@ def main():
                     p = json.loads(prior.read_text())
                     if p['fingerprint'] == fp and p['payload_sha256'] == phash and p['status'] == 'success': reuse = p; break
             start = time.perf_counter()
-            if reuse: body = reuse['raw_response']
+            recovery = None
+            if reuse:
+                body = reuse['raw_response']
+                answer = reuse['answer']; answer_protocol = reuse['answer_protocol']
             else:
                 req = out / 'requests' / target.name
-                atomic(req, {'status': 'started', 'payload_sha256': phash})
-                r = requests.post(gen['endpoint'] + '/chat/completions', json=payload, timeout=180)
-                atomic(req, {'status': 'responded', 'payload_sha256': phash, 'http_status': r.status_code, 'raw': r.text})
-                r.raise_for_status(); body = r.json()
-            choice = body['choices'][0]
-            answer, answer_protocol = extract_final_answer(choice['message']['content'], {**body.get('usage', {}), 'finish_reason': choice['finish_reason']})
+                if req.exists():
+                    saved=json.loads(req.read_text())
+                    if saved.get('payload_sha256')!=phash or saved.get('status')!='responded' or saved.get('http_status')!=200:
+                        raise ValueError('Unresolved prior request; do not overwrite or discard cost')
+                    body=json.loads(saved['raw'])
+                else:
+                    atomic(req, {'status': 'started', 'payload_sha256': phash})
+                    r = requests.post(gen['endpoint'] + '/chat/completions', json=payload, timeout=180)
+                    atomic(req, {'status': 'responded', 'payload_sha256': phash, 'http_status': r.status_code, 'raw': r.text})
+                    r.raise_for_status(); body = r.json()
+                choice = body['choices'][0]
+                if choice.get('finish_reason')=='length':
+                    repaired_payload=recovery_payload(payload,body)
+                    recovery_file=out/'recovery-requests'/target.name
+                    if recovery_file.exists():
+                        saved=json.loads(recovery_file.read_text())
+                        if saved.get('status')!='responded' or saved.get('http_status')!=200 or saved.get('payload_sha256')!=digest(repaired_payload):
+                            raise ValueError('Recovery incomplete; never recursively retry')
+                        recovery_body=json.loads(saved['raw'])
+                    else:
+                        atomic(recovery_file,{'status':'started','payload_sha256':digest(repaired_payload)})
+                        r=requests.post(gen['endpoint']+'/chat/completions',json=repaired_payload,timeout=180)
+                        atomic(recovery_file,{'status':'responded','payload_sha256':digest(repaired_payload),'http_status':r.status_code,'raw':r.text})
+                        r.raise_for_status();recovery_body=r.json()
+                    answer=parse_recovery(recovery_body);answer_protocol='one_structured_format_recovery'
+                    recovery={'original_usage':body.get('usage',{}),'recovery_response':recovery_body}
+                else:
+                    answer, answer_protocol = extract_final_answer(choice['message']['content'], {**body.get('usage', {}), 'finish_reason': choice['finish_reason']})
             atomic(target, {'status': 'success', 'fingerprint': fp, 'query_id': item['id'], 'answer': answer,
                    'answer_protocol': answer_protocol, 'raw_response': body, 'keys': keys, 'fallback': fallback,
-                   'pre_count': 20, 'post_count': len(keys), 'qa_calls': 0 if reuse else 1,
+                   'pre_count': 20, 'post_count': len(keys), 'qa_calls': 0 if reuse else (2 if recovery else 1),
+                   'format_recovery': recovery,
                    'payload_sha256': phash, 'reused_request': reuse['payload_sha256'] if reuse else None,
                    'seconds': time.perf_counter() - start, 'context_characters': sum(len(texts[k]) for k in keys)})
         with ThreadPoolExecutor(max_workers=a.workers) as ex:
@@ -185,7 +220,9 @@ def main():
             'f1': sum(x['F1'] for x in f1) / len(rows), 'evidence': {k: sum(e[k] for e in evid) / len(rows) for k in evid[0]},
             'context_delete_rate': 1 - sum(r['post_count'] for r in rows) / (20 * len(rows)),
             'avg_context': sum(r['post_count'] for r in rows) / len(rows), 'actual_qa_calls': sum(r['qa_calls'] for r in rows),
-            'reuse': sum(r['qa_calls'] == 0 for r in rows), 'tokens': {k: sum(r['raw_response']['usage'].get(k, 0) for r in rows) for k in ('prompt_tokens', 'completion_tokens', 'total_tokens')},
+            'reuse': sum(r['qa_calls'] == 0 for r in rows),
+            'format_recoveries': sum(bool(r.get('format_recovery')) for r in rows),
+            'tokens': {k: sum(r['raw_response']['usage'].get(k, 0) + (r.get('format_recovery') or {}).get('recovery_response',{}).get('usage',{}).get(k,0) for r in rows) for k in ('prompt_tokens', 'completion_tokens', 'total_tokens')},
             'fallback': sum(r['fallback'] for r in rows), 'protocol': {'completed': len(rows), 'requested': a.limit, 'failed': 0, 'duplicates': 0},
             'per_item': [{'id': i['id'], 'em': e['ExactMatch'], 'f1': f['F1']} for i, e, f in zip(inputs, em, f1)]})
     summary = {'status': 'completed', 'dataset': a.dataset, 'family': a.model_family, 'conditions': conditions,
