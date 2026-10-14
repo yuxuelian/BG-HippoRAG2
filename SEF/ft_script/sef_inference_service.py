@@ -1,1 +1,0 @@
-bert_base/08_inference_service.py

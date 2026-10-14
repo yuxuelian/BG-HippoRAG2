@@ -14,7 +14,7 @@ def main():
     source=ROOT/'experiment/experiment_results/dcfrag-end-to-end-2026-02-08/results/paired-2x2-sef-v3-threshold020-full-v1'
     reuse=OWNER/'results/random-sef-acceptance-v1/smoke-1'
     reference=OWNER/'results/full-budget-v1'
-    selection=ROOT/'SEF/outputs/bert-base-uncased-v3-random-negatives-recall-seed42/deployment-fixed02.json'
+    selection=ROOT/'SEF/outputs/bert_base/random/bert-base-uncased-v3-random-negatives-recall-seed42/deployment-fixed02.json'
     out=owned_output(a.output,[source,reuse,reference])
     if a.workers<1:raise ValueError('Invalid workers')
     print(json.dumps({'unique_unfinished_configs':['native-random','dcd-random'],'datasets':3,'full_items':6000,
@@ -22,7 +22,10 @@ def main():
     if not a.execute:return
     sel=json.loads(selection.read_text())
     if sel['status']!='eligible_for_smoke' or sel['threshold']!=.2:raise ValueError('Unsafe selection')
-    checkpoint=sel['selected']['checkpoint']
+    # Selection reports are immutable history; resolve the named checkpoint in
+    # the current classified model directory rather than using their old path.
+    checkpoint=str(selection.parent/Path(sel['selected']['checkpoint']).name)
+    if not (Path(checkpoint)/'model.safetensors').is_file():raise FileNotFoundError(checkpoint)
     out.mkdir(parents=True,exist_ok=True)
     cfg=out/'common.yaml';original=source/'configs/common.yaml'
     if cfg.exists() and cfg.read_bytes()!=original.read_bytes():raise ValueError('Changed QA config')
@@ -51,7 +54,7 @@ def main():
                     if resp.json()['checkpoint']!=checkpoint:raise ValueError('Wrong Random service checkpoint')
                 except requests.ConnectionError:
                     with (out/'random-service.log').open('a') as f:
-                        proc=subprocess.Popen([ft,str(ROOT/'SEF/ft_script/sef_inference_service.py'),'--checkpoint',checkpoint,'--port','12004','--device','cuda:0'],cwd=ROOT,env=dict(os.environ,CUDA_VISIBLE_DEVICES='1'),stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
+                        proc=subprocess.Popen([ft,str(ROOT/'SEF/ft_script/bert_base/08_inference_service.py'),'--checkpoint',checkpoint,'--port','12004','--device','cuda:0'],cwd=ROOT,env=dict(os.environ,CUDA_VISIBLE_DEVICES='1'),stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
                     for _ in range(90):
                         if proc.poll() is not None:raise RuntimeError('Random service startup failed')
                         try:

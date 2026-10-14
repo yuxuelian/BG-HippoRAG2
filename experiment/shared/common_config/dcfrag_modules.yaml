@@ -9,7 +9,7 @@ modules:
     enabled: false
     endpoint: http://127.0.0.1:12003
     # v3 step2520: at fixed threshold0.2, validation positive recall98%, weak-negative deletion72.07%.
-    checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/bert-base-uncased-v3-hopbalanced-recall-seed42/checkpoint-step-00002520
+    checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/bert_base/dense/bert-base-uncased-v3-hopbalanced-recall-seed42/checkpoint-step-00002520
     # User-fixed deployment threshold, not tuned on runtime evaluation Gold.
     threshold: 0.2
     timeout_seconds: 30

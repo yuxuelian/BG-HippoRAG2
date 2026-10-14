@@ -70,7 +70,7 @@ def main():
                         raise ValueError('SEF checkpoint mismatch')
                 except requests.RequestException:
                     service_log = (logroot / 'service.log').open('a')
-                    subprocess.Popen([SEF_PYTHON, str(ROOT / 'SEF/ft_script/sef_inference_service.py'), '--checkpoint', spec['checkpoint'], '--device', 'cuda:0'], cwd=ROOT, env=dict(os.environ, CUDA_VISIBLE_DEVICES='1'), stdout=service_log, stderr=subprocess.STDOUT, start_new_session=True)
+                    subprocess.Popen([SEF_PYTHON, str(ROOT / 'SEF/ft_script/bert_base/08_inference_service.py'), '--checkpoint', spec['checkpoint'], '--device', 'cuda:0'], cwd=ROOT, env=dict(os.environ, CUDA_VISIBLE_DEVICES='1'), stdout=service_log, stderr=subprocess.STDOUT, start_new_session=True)
                     for _ in range(60):
                         time.sleep(1)
                         try:

@@ -77,7 +77,7 @@ def main():
    if status.get('checkpoint')!=ckpt:raise RuntimeError('SEF checkpoint mismatch')
    return
   except requests.RequestException:pass
-  subprocess.Popen([SEF_PY,str(ROOT/'SEF/ft_script/sef_inference_service.py'),'--checkpoint',ckpt,'--device','cuda:0'],cwd=ROOT,env=dict(os.environ,CUDA_VISIBLE_DEVICES='1'),stdout=service_log,stderr=subprocess.STDOUT,start_new_session=True)
+  subprocess.Popen([SEF_PY,str(ROOT/'SEF/ft_script/bert_base/08_inference_service.py'),'--checkpoint',ckpt,'--device','cuda:0'],cwd=ROOT,env=dict(os.environ,CUDA_VISIBLE_DEVICES='1'),stdout=service_log,stderr=subprocess.STDOUT,start_new_session=True)
   for _ in range(60):
    time.sleep(1)
    try:
