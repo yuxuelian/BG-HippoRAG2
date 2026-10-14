@@ -3,7 +3,7 @@
 import json,os
 from pathlib import Path
 import yaml
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[3]
 os.environ['CUDA_VISIBLE_DEVICES']='0'
 import torch
 from transformers import AutoModelForSequenceClassification,AutoTokenizer
@@ -13,8 +13,8 @@ import importlib.util
 
 
 def main():
- cfg=yaml.safe_load((ROOT/'SEF/ft_script/v3_train_config.yaml').read_text());s=cfg['training'];out=Path(s['output_root'])/s['run_name']
- spec=importlib.util.spec_from_file_location('trainer',ROOT/'SEF/ft_script/03_train_sef_bert.py');trainer=importlib.util.module_from_spec(spec);spec.loader.exec_module(trainer)
+ cfg=yaml.safe_load((ROOT/'SEF/ft_script/bert_base/v3_train_config.yaml').read_text());s=cfg['training'];out=Path(s['output_root'])/s['run_name']
+ spec=importlib.util.spec_from_file_location('trainer',ROOT/'SEF/ft_script/bert_base/01_train.py');trainer=importlib.util.module_from_spec(spec);spec.loader.exec_module(trainer)
  metrics=json.loads((out/'metrics.json').read_text());assert metrics['latest_epoch']==s['epochs'] and metrics['global_update_step']==5064
  rows=trainer.load_rows(Path(s['dataset_root'])/'validation.jsonl');assert len(rows)==6000
  tokenizer=AutoTokenizer.from_pretrained(s['base_model_path'],local_files_only=True)

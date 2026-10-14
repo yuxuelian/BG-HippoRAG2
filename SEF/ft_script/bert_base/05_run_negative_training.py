@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 
 HERE=Path(__file__).resolve().parent
-ROOT=HERE.parents[1]
+ROOT=HERE.parents[2]
 PY='/home/kaibo/miniconda3/envs/flagembedding/bin/python'
 
 
@@ -28,7 +28,7 @@ def main():
         info=subprocess.check_output(['nvidia-smi','--id=0','--query-gpu=memory.free','--format=csv,noheader,nounits'],text=True)
         if int(info.strip())<10000:raise RuntimeError('Insufficient CUDA0 headroom; never stop unrelated jobs')
         with (a.output/f'{name}.log').open('w') as log:
-            subprocess.run([PY,str(HERE/'03_train_sef_bert.py'),'--config',str((a.config_dir/f'{name}.yaml').resolve())],cwd=ROOT,env=dict(os.environ,CUDA_VISIBLE_DEVICES='0'),stdout=log,stderr=subprocess.STDOUT,check=True)
+            subprocess.run([PY,str(HERE/'01_train.py'),'--config',str((a.config_dir/f'{name}.yaml').resolve())],cwd=ROOT,env=dict(os.environ,CUDA_VISIBLE_DEVICES='0'),stdout=log,stderr=subprocess.STDOUT,check=True)
         result=Path(cfg['training']['output_root'])/cfg['training']['run_name'];completed=json.loads((result/'completed.json').read_text());selection=json.loads((result/'checkpoint-selection.json').read_text())
         if completed['status']!='complete' or selection['status']!='complete':raise ValueError('Incomplete arm')
         summary[name]={'output_root':str(result),'selected':selection['selected'],'policy':selection['policy'],'validation_selection_not_test':True}

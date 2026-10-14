@@ -2,7 +2,7 @@
 training:
   base_model_path: /home/kaibo/DCF-RAG/DCF-RAG/SEF/model/bert-base-uncased
   dataset_root: /home/kaibo/DCF-RAG/DCF-RAG/SEF/dataset/versions/v2/pairs
-  output_root: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs
+  output_root: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/bert_base/dense
   run_name: bert-base-uncased-v2-xml-sef-seed42
   cuda_visible_devices: "0"
   seed: 42

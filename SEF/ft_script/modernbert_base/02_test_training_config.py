@@ -9,7 +9,7 @@ from transformers import AutoTokenizer
 from sef_train_config import load_training_config
 
 HERE = Path(__file__).resolve().parent
-spec = importlib.util.spec_from_file_location('modernbert_trainer', HERE / '15_train_sef_modernbert.py')
+spec = importlib.util.spec_from_file_location('modernbert_trainer', HERE / '01_train.py')
 trainer = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(trainer)
 

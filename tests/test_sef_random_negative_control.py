@@ -2,7 +2,7 @@
 import sys,importlib.util
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'SEF/ft_script'))
-spec=importlib.util.spec_from_file_location('random_control',Path(__file__).resolve().parents[1]/'SEF/ft_script/09_build_random_negative_control.py')
+spec=importlib.util.spec_from_file_location('random_control',Path(__file__).resolve().parents[1]/'SEF/ft_script/dataset/05_build_random_v3.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 from sef_data_common import text_hash
 

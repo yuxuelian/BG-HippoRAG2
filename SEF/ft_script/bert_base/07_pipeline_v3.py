@@ -7,7 +7,7 @@ audited, trained, and all checkpoint selection artifacts have been verified.
 import argparse,importlib.util,json,os,shutil,subprocess,time,hashlib
 from pathlib import Path
 import yaml
-ROOT=Path(__file__).resolve().parents[2]
+ROOT=Path(__file__).resolve().parents[3]
 PY='/home/kaibo/miniconda3/envs/flagembedding/bin/python'
 
 
@@ -22,10 +22,10 @@ def main():
    pid=int((root/'build.pid').read_text())
    try:cmd=Path(f'/proc/{pid}/cmdline').read_bytes()
    except OSError:raise RuntimeError('Dataset builder exited without complete manifest; inspect build.log')
-   if b'05_build_balanced_v3.py' not in cmd:raise RuntimeError('Dataset builder PID no longer matches')
+   if b'03_build_balanced_v3.py' not in cmd:raise RuntimeError('Dataset builder PID no longer matches')
    time.sleep(30)
   report('auditing_dataset')
-  subprocess.run(['/home/kaibo/miniconda3/bin/python',str(ROOT/'SEF/ft_script/06_audit_v3.py'),'--root',str(root)],cwd=ROOT,check=True)
+  subprocess.run(['/home/kaibo/miniconda3/bin/python',str(ROOT/'SEF/ft_script/dataset/04_audit_v3.py'),'--root',str(root)],cwd=ROOT,check=True)
   audit=json.loads((root/'audit.json').read_text());assert audit['status']=='passed'
   # Structural checks alone cannot certify the semantic quality of weak negatives.
   # Require a durable sampled-data review before automatically spending training compute.
@@ -46,8 +46,8 @@ def main():
    if free>=10000:break
    report('waiting_for_cuda0',free_mib=free,required_free_mib=10000);time.sleep(60)
   report('training_cuda0')
-  cfg=ROOT/'SEF/ft_script/v3_train_config.yaml';spec=yaml.safe_load(cfg.read_text());output=Path(spec['training']['output_root'])/spec['training']['run_name']
-  command=[PY,str(ROOT/'SEF/ft_script/03_train_sef_bert.py'),'--config',str(cfg)]
+  cfg=ROOT/'SEF/ft_script/bert_base/v3_train_config.yaml';spec=yaml.safe_load(cfg.read_text());output=Path(spec['training']['output_root'])/spec['training']['run_name']
+  command=[PY,str(ROOT/'SEF/ft_script/bert_base/01_train.py'),'--config',str(cfg)]
   with (root/'training.log').open('a') as log:
    subprocess.run(command,cwd=ROOT,env=dict(os.environ,CUDA_VISIBLE_DEVICES='0'),stdout=log,stderr=subprocess.STDOUT,check=True)
   completed=json.loads((output/'completed.json').read_text());selection=json.loads((output/'checkpoint-selection.json').read_text())

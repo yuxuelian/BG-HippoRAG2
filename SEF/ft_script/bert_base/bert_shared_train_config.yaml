@@ -5,6 +5,7 @@ training:
   base_model_path: SEF/model/bert-base-uncased
   dataset_root: SEF/dataset/versions/v3/pairs
   run_name: bert-base-uncased-v3-shared-recall-seed42
+  output_root: SEF/outputs/bert_base/dense
   max_length: 512
   expected_model_type: bert
   attention_implementation: eager

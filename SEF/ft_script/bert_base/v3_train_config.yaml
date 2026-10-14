@@ -1,8 +1,8 @@
 training:
   base_model_path: /home/kaibo/DCF-RAG/DCF-RAG/SEF/model/bert-base-uncased
-  dataset_root: /home/kaibo/DCF-RAG/DCF-RAG/SEF/dataset/controls/v3-random-negatives-seed43/pairs
-  output_root: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs
-  run_name: bert-base-uncased-v3-random-negatives-recall-seed42
+  dataset_root: /home/kaibo/DCF-RAG/DCF-RAG/SEF/dataset/versions/v3/pairs
+  output_root: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/bert_base/dense
+  run_name: bert-base-uncased-v3-hopbalanced-recall-seed42
   cuda_visible_devices: '0'
   seed: 42
   max_length: 512
@@ -24,7 +24,7 @@ input_protocol:
   field: input_text
   format: <question>{question}</question><context>{context}</context>
   labels:
-    0: random_sampled_non_gold_context
+    0: dense_retrieved_similar_non_gold_context
     1: current_query_gold_context
 selection:
   overall_positive_recall: 0.98
