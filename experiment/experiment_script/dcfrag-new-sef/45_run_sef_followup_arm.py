@@ -20,7 +20,7 @@ from runner_support import resolve_paths, index_fingerprint
 ROOT = next(p for p in Path(__file__).resolve().parents if (p/'SEF').is_dir() and (p/'experiment').is_dir())
 SOURCE = ROOT/'experiment/experiment_results/dcfrag-end-to-end-2026-02-08/results/paired-2x2-sef-v3-threshold020-full-v1/full'
 SENSITIVITY = ROOT/'experiment/experiment_results/sef-test-sensitivity-01'
-ARMS = ('dcd-dense-sef','dcd-random-sef','native-at-xN','native-at-xD','dcd-prefix-at-xD')
+ARMS = ('dcd-dense-sef','dcd-random-sef','native-at-xN','native-at-xD','dcd-prefix-at-xD','native-boundary')
 SYSTEM = 'Answer the question using the supplied context. Return only Answer: followed by a concise answer. Do not provide reasoning, analysis, explanations, or a thinking trace.'
 
 
@@ -38,12 +38,16 @@ def choose(scores,tau):
 def main():
     p=argparse.ArgumentParser();p.add_argument('--dataset',choices=('hotpotqa','two_wiki','musique'),required=True)
     p.add_argument('--arm',choices=ARMS,required=True);p.add_argument('--run-id',default='sef-followup-full-01')
-    p.add_argument('--workers',type=int,default=5);p.add_argument('--execute',action='store_true');a=p.parse_args()
+    p.add_argument('--workers',type=int,default=5);p.add_argument('--execute',action='store_true')
+    p.add_argument('--family',choices=('dense','random'));p.add_argument('--tau',type=float);a=p.parse_args()
+    boundary=a.arm=='native-boundary'
+    if boundary and (a.family is None or a.tau is None or not 0<=a.tau<=1):raise ValueError('Boundary family/tau required')
     if a.workers<1 or not all(c.isalnum() or c in '-_' for c in a.run_id):raise ValueError('Invalid parameters')
     owner=ROOT/'experiment/experiment_results'/a.run_id
     if Path(__file__).resolve().parent!=owner/'scripts':raise ValueError('Execute only owned local copy')
-    family='random' if a.arm=='dcd-random-sef' else 'dense';is_filter=a.arm.endswith('-sef')
-    models=yaml.safe_load((owner/'configs/selected_sef_models.yaml').read_text())['models'];spec=models[family]
+    family=a.family if boundary else ('random' if a.arm=='dcd-random-sef' else 'dense');is_filter=a.arm.endswith('-sef') or boundary
+    models=yaml.safe_load((owner/'configs/selected_sef_models.yaml').read_text())['models'];spec=dict(models[family])
+    if boundary:spec['threshold']=a.tau
     if models['dense']['threshold']!=.009 or models['random']['threshold']!=.2:raise ValueError('Formal thresholds changed')
     source=SOURCE/('native20' if a.arm.startswith('native') else 'dcd-all')/a.dataset
     cp=load(source/'run-contract.json');paths=resolve_paths(a.dataset)
@@ -80,13 +84,13 @@ def main():
         'checkpoint':spec['checkpoint'] if is_filter else None,'threshold':spec['threshold'] if is_filter else None,
         'weights_sha256':sha(Path(spec['checkpoint'])/'model.safetensors') if is_filter else None,
         'script_sha256':sha(Path(__file__)),'runtime_gold_access':'none','full_size':1000,'scope':'frozen-candidate SEF and equal-count controls; no retrieval'}
-    folder=owner/a.dataset/a.arm;old=folder/'contract.json';fp=digest(contract)
+    folder=owner/a.dataset/(f'{family}-tau-{a.tau:.6f}' if boundary else a.arm);old=folder/'contract.json';fp=digest(contract)
     if old.exists() and load(old)!=contract:raise ValueError('Changed contract')
     atomic(old,contract)
-    if not a.execute:print(json.dumps({'n':1000,'arm':a.arm,'max_qa_calls':1000,'max_new_score_calls':sum(len(i['pool']) for i in items) if is_filter else 0}));return
+    if not a.execute:print(json.dumps({'n':1000,'arm':a.arm,'max_qa_calls':1000,'max_new_score_calls':sum(len(i['pool']) for i in items) if is_filter and not boundary else 0}));return
     response=requests.get('http://127.0.0.1:9999/v1/models',timeout=10);response.raise_for_status()
     if gen['model'] not in [m['id'] for m in response.json()['data']]:raise ValueError('QA model mismatch')
-    if is_filter:
+    if is_filter and not boundary:
         status=requests.get('http://127.0.0.1:12006/status',timeout=10);status.raise_for_status();s=status.json()
         if s['checkpoint']!=spec['checkpoint'] or s.get('max_length')!=2048 or s.get('model_type')!='modernbert':raise ValueError('SEF identity mismatch')
     def one(item):
@@ -98,7 +102,13 @@ def main():
         fallback=False;scores=[]
         if is_filter:
             score_file=folder/'scores'/target.name
-            if score_file.exists():
+            if boundary:
+                saved=load(SENSITIVITY/a.dataset/family/'scores'/target.name)
+                prior=load(SENSITIVITY/a.dataset/family/'contract.json')
+                if saved['status']!='success' or saved['fingerprint']!=digest(prior) or prior['checkpoint']!=spec['checkpoint'] or prior['index_fingerprint']!=cp['index_fingerprint']:raise ValueError('Cached score identity mismatch')
+                scores=saved['scores']
+                if [s['key'] for s in scores]!=item['pool']:raise ValueError('Score/pool order mismatch')
+            elif score_file.exists():
                 saved=load(score_file)
                 if saved['status']!='success' or saved['fingerprint']!=fp:raise ValueError('Invalid score checkpoint')
                 scores=saved['scores']

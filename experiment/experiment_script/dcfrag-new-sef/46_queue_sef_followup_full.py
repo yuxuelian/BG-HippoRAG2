@@ -40,7 +40,16 @@ def main():
                 for req in list((p/'requests').glob('*.json'))+list((p/'recovery-requests').glob('*.json')):
                     r=json.loads(req.read_text())
                     if r['status']!='responded' or r['http_status']!=200:raise ValueError('Unresolved sensitivity request')
-    state.update(status='running',sensitivity_audit='passed_24_conditions_full_count_request_closure');save()
+    state.update(status='waiting_for_boundary_extension',sensitivity_audit='passed_24_conditions_full_count_request_closure');save()
+    boundary=ROOT/'experiment/experiment_results/sef-threshold-boundary-01/status.json'
+    while True:
+        if not boundary.exists():time.sleep(30);continue
+        b=json.loads(boundary.read_text())
+        if b['status']=='all_boundary_groups_complete':break
+        if b['status'] in ('protocol_failure','blocked_by_sensitivity_failure'):
+            state.update(status='blocked_by_boundary_failure',boundary_state=b);save();return
+        state['boundary_current']=b.get('current');save();time.sleep(30)
+    state.update(status='running');save()
     models=yaml.safe_load((owner/'configs/selected_sef_models.yaml').read_text())['models']
     env={**os.environ,'PYTHONPATH':str(ROOT/'src')}
     # Candidate-only controls depend on Dense count, so filter arms run first.

@@ -2,6 +2,8 @@
 
 ## 1. 范围、固定条件与授权
 
+新增用户授权：Dense/Random增大描述性敏感性阈值，直到各数据集相对tau0 F1下降2%；见`THRESHOLD_BOUNDARY_PLAN.md`。不改变正式tau。执行顺序：原24000条件全部完成 → `47_queue_threshold_boundary.py`逐组full探高阈值边界（最多新增60000条件，通常提前停止）→ `46_queue_sef_followup_full.py`后续15000条件。边界结果owner `experiment/experiment_results/sef-threshold-boundary-01`；所有S扩展均等待原24k、无新SEF score/索引/检索。若tau1仍未下降2%，如实记录域耗尽。边界失败则阻断15k，不能把计划记为已完成。
+
 对应论文：`/home/kaibo/DCF-RAG/manuscript-zh.tex`，当前8表；脚本：`experiment/experiment_script/dcfrag-new-sef/`。本台账在论文外保存实验沿革，论文仍按最终方法表述，不写版本过程。
 
 **后续按本台账执行，不按目录里的脚本全跑。**每次推进先刷新实时状态；本台账首次状态来自full-status和成功item实查，不把计划、smoke或部分输出当full完成。
