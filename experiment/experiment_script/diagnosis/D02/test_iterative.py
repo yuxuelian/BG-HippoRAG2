@@ -8,6 +8,15 @@ class Tests(unittest.TestCase):
     def test_grounding_rejects_invention(self):
         valid,rejected=validate_facts({'facts':self.facts+[dict(self.facts[0],object='Invented')]},self.keys,self.texts)
         self.assertEqual(len(valid),2);self.assertEqual(len(rejected),1)
+    def test_relation_paraphrase_with_literal_entities(self):
+        row=dict(self.facts[0],relation='director')
+        valid,rejected=validate_facts({'facts':[row]},self.keys,self.texts)
+        self.assertEqual(valid,[row]);self.assertEqual(rejected,[])
+    def test_body_link_accepts_selected_title_entity(self):
+        texts={'a':'Jane Smith\nJane Smith directed Film A.','b':'Film A\nFilm A was directed by Jane Smith.'}
+        fact={'passage_id':'a','subject':'Jane Smith','relation':'directed','object':'Film A','quote':'Jane Smith directed Film A.'}
+        entities,_=frontier('q',['a'],['b'],[fact],texts)
+        self.assertIn('Jane Smith',entities)
     def test_no_future_evidence_used(self):
         entities,_=frontier('Where?', ['a'],['b','c'],self.facts,self.texts)
         self.assertEqual(entities,['Jane Smith']);self.assertNotIn('Paris',entities)

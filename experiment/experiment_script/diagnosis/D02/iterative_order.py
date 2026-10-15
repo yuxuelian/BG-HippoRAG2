@@ -17,7 +17,9 @@ def validate_facts(obj, keys, texts):
         elif f['passage_id'] not in keys:reason='unknown_passage'
         elif any(not isinstance(f[k],str) or not f[k].strip() for k in ('subject','relation','object','quote')):reason='empty_fields'
         elif f['quote'] not in texts[f['passage_id']]:reason='ungrounded_quote'
-        elif any(f[k].casefold() not in f['quote'].casefold() for k in ('subject','relation','object')):reason='ungrounded_relation_or_entity'
+        elif any(f[k].casefold() not in f['quote'].casefold() for k in ('subject','object')):reason='ungrounded_entity'
+        # Relation labels may paraphrase, but entity mentions and supporting quote
+        # must be literal. This validates grounding, not semantic entailment.
         elif any(len(f[k])>120 for k in ('subject','relation','object')) or len(f['quote'])>700:reason='field_too_long'
         elif counts.get(f['passage_id'],0)>=2:reason='per_passage_cap'
         if reason:rejected.append({'fact':f,'reason':reason});continue
@@ -29,14 +31,15 @@ def validate_facts(obj, keys, texts):
 def frontier(question, ordered, remaining, facts, texts):
     """Only facts from already-selected passages can introduce bridge entities."""
     titles={k:norm(texts[k].split('\n',1)[0]) for k in remaining}
-    covered={norm(texts[k].split('\n',1)[0]) for k in ordered}
+    bodies={k:norm(texts[k]) for k in remaining}
     entities=[];quotes=[]
     available=[f for key in reversed(ordered) for f in facts if f['passage_id']==key]
     for f in available:
         for field in ('object','subject'):
             entity=f[field];e=norm(entity)
-            if len(e)<3 or e in covered or e in [norm(x) for x in entities]:continue
-            matches=[k for k,t in titles.items() if e==t or (len(e)>=5 and (e in t or t in e))]
+            if len(e)<3 or e in [norm(x) for x in entities]:continue
+            matches=[k for k,t in titles.items() if e==t or (len(e)>=5 and (e in t or t in e))
+                     or (len(e)>=5 and (' '+e+' ') in (' '+bodies[k]+' '))]
             if not matches:continue
             entities.append(entity)
             if f['quote'] not in quotes:quotes.append(f['quote'])
