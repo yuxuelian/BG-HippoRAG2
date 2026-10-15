@@ -1,9 +1,0 @@
-extends: modernbert_random_cuda1_train_config.yaml
-training:
-  output_root: SEF/outputs/modernbert_base_weight1/random
-  run_name: modernbert-base-v4-random-negatives-recall-seed42-weight1-b16a8
-  train_batch_size: 16
-  eval_batch_size: 16
-  gradient_accumulation_steps: 8
-  save_steps: 134
-  positive_class_weight: 1.0

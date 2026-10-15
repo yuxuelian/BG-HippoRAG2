@@ -1,3 +1,0 @@
-extends: modernbert_train_config.yaml
-training:
-  cuda_visible_devices: '0'

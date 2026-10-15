@@ -34,7 +34,7 @@ RUN_MANIFEST = "run_manifest.json"
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--config", type=Path, default=Path(__file__).with_name("modernbert_train_config.yaml"))
+    parser.add_argument("--config", type=Path, default=Path(__file__).with_name("modernbert_dense_weight1.yaml"))
     parser.add_argument("--run-name", default=None, help="Required only for a new run.")
     parser.add_argument("--resume-from", type=Path, default=None,
                         help="checkpoint-step-N directory containing trainer_state.pt.")
@@ -156,6 +156,8 @@ def prune_step_checkpoints(output_root: Path, keep: int) -> None:
 
 def main() -> None:
     args = parse_args(); cfg=load_training_config(args.config); spec=dict(cfg["training"])
+    if spec.get('expected_model_type') != 'modernbert' or float(spec.get('positive_class_weight', 0)) != 1.0:
+        raise ValueError('Current paper permits ModernBERT with equal 1:1 class weights only')
     if cfg["input_protocol"]["format"] != EXPECTED_FORMAT or cfg["input_protocol"]["field"] != "input_text":
         raise ValueError("Training input protocol mismatch")
     total_epochs=int(args.epochs if args.epochs is not None else spec["epochs"])

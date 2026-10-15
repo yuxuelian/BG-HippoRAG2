@@ -1,0 +1,37 @@
+training:
+  output_root: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base_weight1/dense
+  cuda_visible_devices: '0'
+  seed: 42
+  train_batch_size: 16
+  eval_batch_size: 16
+  gradient_accumulation_steps: 8
+  epochs: 6
+  learning_rate: 2.0e-05
+  weight_decay: 0.01
+  warmup_ratio: 0.06
+  num_workers: 0
+  mixed_precision: fp16
+  save_steps: 134
+  save_every_epoch: false
+  keep_last_step_checkpoints: 19
+  max_checkpoint_dirs: 20
+  positive_class_weight: 1.0
+  base_model_path: /home/kaibo/DCF-RAG/DCF-RAG/SEF/model/ModernBERT-base
+  dataset_root: /home/kaibo/DCF-RAG/DCF-RAG/SEF/dataset/versions/v4/pairs
+  run_name: modernbert-base-v4-recall-seed42-weight1-b16a8
+  max_length: 2048
+  expected_model_type: modernbert
+  attention_implementation: sdpa
+  gradient_checkpointing: true
+input_protocol:
+  field: input_text
+  format: <question>{question}</question><context>{context}</context>
+  labels:
+    0: dense_retrieved_similar_non_gold_context
+    1: current_query_gold_context
+selection:
+  overall_positive_recall: 0.98
+  minimum_group_positive_recall: 0.95
+  threshold_grid_step: 0.001
+  primary_objective: maximize weak-negative deletion subject to recall constraints
+  tie_break: positive recall, AUROC, earlier step
