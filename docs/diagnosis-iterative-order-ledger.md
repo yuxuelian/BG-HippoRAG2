@@ -33,3 +33,11 @@
 54/100题激活frontier，34/100题最终排序不同于静态；合法事实179、拒绝254。相对静态仅2题F1变化，均未改变EM：一题0→0.5，一题0.054→0；不能据+0.446pp认定条件化机制有效。首题与10题前缀不可改换，未按测试调整参数。
 全部r1新调用：120抽取+40最终QA、509 rerank，0恢复、0HTTP失败；另初版失败首题1抽取+1rerank。r1实际token457957（prompt401758/completion56199），包含抽取；80个QA结果精确payload复用，不计新调用。成本为ordering+QA replay，不是端到端。
 selection: hold；不晋升、不改论文、不执行full。建议先在训练/dev改进关系覆盖/实体类型约束并设计静态消融，若仍要验证此固定版本全量，必须用户明确授权（可仅MuSiQue或知情包含10题退化集）。报告`experiment/experiment_results/diagnosis/D02-r1/REPORT.md`，退化上下文及trace在regression-audit.json；源freeze d97e41f，5→7项单测通过。
+
+## 用户要求继续后的离线追加核验
+
+baseline: ba9ad4c；只增加离线脚本verify_paired.py，无新模型调用、无参数/预测修改。输出D02-r1/paired-verification/REPORT.md及verification.json，原summary不覆盖。
+MuSiQue100相对DCF：F1 +2.988pp，paired bootstrap95% CI [-2.060,8.277]，Wilcoxon raw p=.2337；EM+2pp，CI[-3,7]。相对历史静态：F1 +0.446pp，CI[-0.162,1.500]，raw p=.6547；EM差0。每指标跨3集×2比较6次的事后探索Holm校正均未显著，不声称等效或机制有效。
+54个active题相对静态均值F1 +0.826pp；46个inactive题差0。41个完整链题相对静态EM/F1均无变化；2个F1变化全部来自不完整链题。因此现有证据不支持“迭代修复完整证据利用”这一具体机制主张。
+新发现：原D02首轮静态rank与历史D01静态rank，2Wiki10/ MuSiQue100各1题不同；请求payload完全相同，微小得分波动使近分项换序。必须区分“相对本次首轮静态不同34题”和“相对历史D01顺序不同35题”。前者是算法内顺序改变，后者含后端波动，不能全部归条件化机制。已选prefix引文、集合/ID/指纹核验通过。
+初次离线核验强制静态rank相等而触发断言；后改为记录不一致并收紧比较解释，未修改任何在线结果或重跑模型。决策仍hold；下一在线扩样需用户明确批准D02范围，不继承D01授权。
