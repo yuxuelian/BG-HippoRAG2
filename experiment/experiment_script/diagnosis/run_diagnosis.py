@@ -83,10 +83,18 @@ def main():
     ap.add_argument('--limit',type=int,choices=(1,10,100,1000),required=True);ap.add_argument('--workers',type=int,default=5)
     ap.add_argument('--preflight-only',action='store_true');ap.add_argument('--full-authorization',type=Path)
     a=ap.parse_args()
-    if Path(__file__).resolve().parent!=OWNER/'scripts':raise ValueError('Execute the frozen owned copy only')
+    if Path(__file__).resolve().parent not in (OWNER/'scripts',OWNER/'full-scripts'):raise ValueError('Execute the frozen owned copy only')
     if a.workers<1:raise ValueError('Invalid workers')
+    authorization=None
     if a.limit==1000:
-        if not a.full_authorization or load(a.full_authorization).get('approved') is not True:raise ValueError('Full requires explicit authorization')
+        if not a.full_authorization:raise ValueError('Full requires explicit authorization')
+        authorization=load(a.full_authorization)
+        if not (authorization.get('approved') is True and authorization.get('include_known_regressions') is True
+                and authorization.get('candidate')=='D01' and authorization.get('limit')==1000
+                and a.dataset in authorization.get('datasets',[]) and authorization.get('arms')==list(ARMS)
+                and authorization.get('generation')==GEN and authorization.get('qa_endpoint')==QA
+                and authorization.get('reranker_endpoint')==RR and authorization.get('reranker_model')==RR_MODEL):
+            raise ValueError('Authorization scope mismatch')
     folder=OWNER/a.dataset
     runtime=ROOT/'experiment/shared/01_corpora'/a.dataset/'runtime.jsonl'
     canonical=[{'id':r['id'],'question':r['question']} for r in (json.loads(l) for l in runtime.read_text().splitlines() if l.strip())]
@@ -133,9 +141,23 @@ def main():
         'runtime_sha256':sha(runtime),'ordered_ids_sha256':digest([c['id'] for c in canonical]),'corpus_sha256':sha(corpus),'index_fingerprint':refcontract['index_fingerprint'],
         'ref_contract_sha256':sha(refroot/'contract.json'),'native_contract_sha256':sha(natroot/'contract.json'),'snapshots_sha256':digest(snapshot),'runtime_gold_access':'none',
         'index_instances':0,'context_source':'one_dataset_corpus_text_only; frozen candidates','arms':list(ARMS),'budget_match':'per-question passage count, NOT token count'}
-    fp=digest(contract);cp=folder/'contract.json'
-    if cp.exists() and load(cp)!=contract:raise ValueError('Changed contract; create new candidate version')
-    atomic(cp,contract)
+    cp=folder/'contract.json'
+    execution_contract=contract
+    if cp.exists() and load(cp)!=contract:
+        prior=load(cp)
+        # Source-only full orchestration extension: preserve exact validated semantics.
+        ignored={'source_sha256','git_commit'}
+        if not authorization or {k:v for k,v in prior.items() if k not in ignored}!={k:v for k,v in contract.items() if k not in ignored}:
+            raise ValueError('Changed result-defining contract; new candidate required')
+        for name,value in prior['source_sha256'].items():
+            if sha(OWNER/'scripts'/name)!=value:raise ValueError('Original frozen source changed')
+        contract=prior
+    fp=digest(contract)
+    if not cp.exists():atomic(cp,contract)
+    if authorization:
+        execution={'at':now(),'execution_contract':execution_contract,'reused_result_contract_sha256':fp,
+                   'authorization_sha256':sha(a.full_authorization),'human_authorized_gate_skip':authorization['human_authorized_gate_skip']}
+        atomic(folder/'full-execution.json',execution)
     services={}
     for name,url,model in (('qa',QA,GEN['model']),('reranker',RR,RR_MODEL)):
         rr=requests.get(url+'/models',timeout=10,allow_redirects=False);rr.raise_for_status();body=rr.json()
@@ -146,7 +168,7 @@ def main():
     if a.limit>1 and not (folder/'summary-1.json').exists():raise ValueError('Missing smoke1')
     if a.limit>10 and not (folder/'summary-10.json').exists():raise ValueError('Missing smoke10')
     active=list(ARMS)
-    if a.limit>=100:
+    if a.limit>=100 and not authorization:
         previous=load(folder/'summary-10.json')
         active=[arm for arm in ARMS if previous['arms'][arm]['gate_decision']=='passed']
     start=time.monotonic();lock=threading.Lock();running=0;peak=0
