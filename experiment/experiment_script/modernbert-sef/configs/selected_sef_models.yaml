@@ -15,6 +15,10 @@ formal_threshold_policy:
   random: 0.2
   basis: user-frozen parameters following the 100-question validation-source QA diagnostic
   test_sensitivity_updates_threshold: false
+# Branch-local protected prefixes bypass classifier scoring and filtering.
+sef_selection:
+  native_keep_top_k: 5
+  dense_keep_top_k: 5
 models:
   dense:
     checkpoint: /home/kaibo/DCF-RAG/DCF-RAG/SEF/outputs/modernbert_base_weight1/dense/modernbert-base-v4-recall-seed42-weight1-b16a8/checkpoint-step-00001742

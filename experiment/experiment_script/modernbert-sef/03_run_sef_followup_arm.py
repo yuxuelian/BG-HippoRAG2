@@ -16,6 +16,7 @@ import yaml
 from qa_answer_protocol import extract_final_answer
 from sensitivity_format_recovery import recovery_payload, parse_recovery
 from runner_support import resolve_paths, index_fingerprint
+from sef_selection import policy_from_config, protected_keys, select_with_protection
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p/'SEF').is_dir() and (p/'experiment').is_dir())
 SOURCE = ROOT/'experiment/experiment_results/dcfrag-end-to-end-2026-02-08/results/paired-2x2-sef-v3-threshold020-full-v1/full'
@@ -46,7 +47,9 @@ def main():
     owner=ROOT/'experiment/experiment_results'/a.run_id
     if Path(__file__).resolve().parent!=owner/'scripts':raise ValueError('Execute only owned local copy')
     family=a.family if boundary else ('random' if a.arm=='dcd-random-sef' else 'dense');is_filter=a.arm.endswith('-sef') or boundary
-    models=yaml.safe_load((owner/'configs/selected_sef_models.yaml').read_text())['models'];spec=dict(models[family])
+    config=yaml.safe_load((owner/'configs/selected_sef_models.yaml').read_text())
+    policy=policy_from_config(config)
+    models=config['models'];spec=dict(models[family])
     if boundary:spec['threshold']=a.tau
     if models['dense']['threshold']!=.009 or models['random']['threshold']!=.2:raise ValueError('Formal thresholds changed')
     source=SOURCE/('native20' if a.arm.startswith('native') else 'dcd-all')/a.dataset
@@ -72,7 +75,10 @@ def main():
             count=len(ref['keys'])
             if not 1<=count<=len(pool):raise ValueError('Dynamic count out of bounds')
             selected=pool[:count];dependency.append({'id':c['id'],'count':count,'source_sha256':sha(path)})
-        items.append({'id':c['id'],'question':c['question'],'pool':pool,'selected':selected})
+        native=pool if a.arm.startswith('native') else row['graph_top10_passage_keys']
+        dense=[] if a.arm.startswith('native') else row['dense_rerank_top10_passage_keys']
+        protected=protected_keys(pool,native,dense,policy) if is_filter else []
+        items.append({'id':c['id'],'question':c['question'],'pool':pool,'selected':selected,'protected':protected})
     needed={k for i in items for k in i['pool']};texts={}
     for shard in (Path(cp['index_root'])/'chunk_embeddings').glob('*.parquet'):
         texts.update({r['hash_id']:r['content'] for r in pq.read_table(shard,columns=['hash_id','content']).to_pylist() if r['hash_id'] in needed})
@@ -83,11 +89,12 @@ def main():
         'text_sha256':digest(texts),'count_dependency_sha256':digest(dependency),'generation':gen,'system_prompt':SYSTEM,
         'checkpoint':spec['checkpoint'] if is_filter else None,'threshold':spec['threshold'] if is_filter else None,
         'weights_sha256':sha(Path(spec['checkpoint'])/'model.safetensors') if is_filter else None,
+        'sef_selection':policy if is_filter else None,'selection_helper_sha256':sha(Path(__file__).with_name('sef_selection.py')),
         'script_sha256':sha(Path(__file__)),'runtime_gold_access':'none','full_size':1000,'scope':'frozen-candidate SEF and equal-count controls; no retrieval'}
     folder=owner/a.dataset/(f'{family}-tau-{a.tau:.6f}' if boundary else a.arm);old=folder/'contract.json';fp=digest(contract)
     if old.exists() and load(old)!=contract:raise ValueError('Changed contract')
     atomic(old,contract)
-    if not a.execute:print(json.dumps({'n':1000,'arm':a.arm,'max_qa_calls':1000,'max_new_score_calls':sum(len(i['pool']) for i in items) if is_filter and not boundary else 0}));return
+    if not a.execute:print(json.dumps({'n':1000,'arm':a.arm,'max_qa_calls':1000,'max_new_score_calls':sum(len(i['pool'])-len(i['protected']) for i in items) if is_filter and not boundary else 0}));return
     response=requests.get('http://127.0.0.1:9999/v1/models',timeout=10);response.raise_for_status()
     if gen['model'] not in [m['id'] for m in response.json()['data']]:raise ValueError('QA model mismatch')
     if is_filter and not boundary:
@@ -106,14 +113,15 @@ def main():
                 saved=load(SENSITIVITY/a.dataset/family/'scores'/target.name)
                 prior=load(SENSITIVITY/a.dataset/family/'contract.json')
                 if saved['status']!='success' or saved['fingerprint']!=digest(prior) or prior['checkpoint']!=spec['checkpoint'] or prior['index_fingerprint']!=cp['index_fingerprint']:raise ValueError('Cached score identity mismatch')
-                scores=saved['scores']
-                if [s['key'] for s in scores]!=item['pool']:raise ValueError('Score/pool order mismatch')
+                expected=[k for k in item['pool'] if k not in set(item['protected'])]
+                if [s['key'] for s in saved['scores']] not in (item['pool'],expected):raise ValueError('Score/pool order mismatch')
+                scores=[s for s in saved['scores'] if s['key'] not in set(item['protected'])]
             elif score_file.exists():
                 saved=load(score_file)
                 if saved['status']!='success' or saved['fingerprint']!=fp:raise ValueError('Invalid score checkpoint')
                 scores=saved['scores']
             else:
-                for j,k in enumerate(item['pool']):
+                for j,k in enumerate(k for k in item['pool'] if k not in set(item['protected'])):
                     cid=f'{a.dataset}:{a.arm}:{item["id"]}:{j}:{k}'
                     r=requests.post('http://127.0.0.1:12006/score',json={'candidate_id':cid,'input_text':f'<question>{item["question"]}</question><context>{texts[k]}</context>','timeout_seconds':90},timeout=95)
                     r.raise_for_status();s=r.json()
@@ -122,7 +130,7 @@ def main():
                     if not 0<=probability<=1:raise ValueError('Invalid classifier probability')
                     scores.append({'key':k,'probability':probability})
                 atomic(score_file,{'status':'success','fingerprint':fp,'query_id':item['id'],'scores':scores})
-            keys,fallback=choose(scores,spec['threshold'])
+            keys,fallback=select_with_protection(item['pool'],item['protected'],scores,spec['threshold'])
         else:keys=item['selected']
         prompt=''.join(f'Wikipedia Title: {texts[k]}\n\n' for k in keys)+f'Question: {item["question"]}\nAnswer: '
         payload={**gen,'messages':[{'role':'system','content':SYSTEM},{'role':'user','content':prompt}]};ph=digest(payload)
@@ -165,7 +173,8 @@ def main():
             else:answer,protocol=extract_final_answer(choice['message']['content'],{**body.get('usage',{}),'finish_reason':choice['finish_reason']})
         atomic(target,{'status':'success','fingerprint':fp,'query_id':item['id'],'question':item['question'],
             'answer':answer,'answer_protocol':protocol,'raw_response':body,'format_recovery':recovery,'keys':keys,
-            'pool':item['pool'],'sef_scores':scores,'fallback':fallback,'payload_sha256':ph,'qa_calls':calls,
+            'pool':item['pool'],'protected_keys':item['protected'],'scored_keys':[s['key'] for s in scores],
+            'sef_selection':policy if is_filter else None,'sef_scores':scores,'fallback':fallback,'payload_sha256':ph,'qa_calls':calls,
             'reused_from':str(reuse[0]) if reuse else None,'pre_count':len(item['pool']),'post_count':len(keys)})
     with ThreadPoolExecutor(max_workers=a.workers) as ex:
         for i in range(0,1000,a.workers):list(ex.map(one,items[i:i+a.workers]))

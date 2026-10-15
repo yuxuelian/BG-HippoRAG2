@@ -18,7 +18,7 @@
 | 10 | `10_analyze_evidence_filtering.py` | 新item schema的候选覆盖/过滤误删/链破坏离线分析 |
 | 11 | `11_prepare_workspace.py` | 为新run复制当前编号脚本和配置；禁止覆盖既有run |
 
-不编号的3个文件是必要import库：`runner_support.py`、`qa_answer_protocol.py`、`sensitivity_format_recovery.py`。不存在旧BERT推理入口。
+不编号的3个文件是必要import库：`runner_support.py`、`qa_answer_protocol.py`、`sensitivity_format_recovery.py`。公共选择工具`sef_selection.py`由01/03/06导入。`configs/selected_sef_models.yaml`中的`sef_selection.native_keep_top_k`、`dense_keep_top_k`默认各5，分别保护Native与重排Dense分支前缀，不参与SEF评分；设置0关闭对应保护。具体语义和未评估边界见`docs/SEF_PREFIX_PROTECTION.md`。
 
 ## 创建新工作区与恢复规则
 

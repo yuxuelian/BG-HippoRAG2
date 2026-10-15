@@ -16,6 +16,7 @@ import requests
 import yaml
 from qa_answer_protocol import extract_final_answer
 from sensitivity_format_recovery import recovery_payload, parse_recovery
+from sef_selection import policy_from_config, protected_keys, select_with_protection
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / 'SEF').is_dir() and (p / 'experiment').is_dir())
 SYSTEM = 'Answer the question using the supplied context. Return only Answer: followed by a concise answer. Do not provide reasoning, analysis, explanations, or a thinking trace.'
@@ -60,6 +61,7 @@ def main():
     if Path(__file__).resolve().parent != owner / 'scripts': raise ValueError('Execute owning script copy only')
     if not a.endpoint.startswith('http://127.0.0.1:'): raise ValueError('Loopback service only')
     protocol = yaml.safe_load((owner / 'configs/selected_sef_models.yaml').read_text())
+    policy = policy_from_config(protocol)
     spec = protocol['models'][a.model_family]
     checkpoint = Path(spec['checkpoint']).resolve()
     source = ROOT / 'experiment/experiment_results/dcfrag-end-to-end-2026-02-08/results/paired-2x2-sef-v3-threshold020-full-v1/full/native20' / a.dataset
@@ -77,7 +79,8 @@ def main():
         if row['config']['dcd_enabled'] or row['config']['sef_enabled']: raise ValueError('Native unfiltered snapshot required')
         keys = row['merged_passage_keys']
         if len(keys) != 20 or len(set(keys)) != 20: raise ValueError('Require Native20 unique pool')
-        inputs.append({'id': item['id'], 'question': item['question'], 'keys': keys})
+        inputs.append({'id': item['id'], 'question': item['question'], 'keys': keys,
+                       'protected': protected_keys(keys, keys, [], policy)})
     if len(inputs) != a.limit: raise ValueError('Incomplete input prefix')
     texts = {}
     needed = {k for i in inputs for k in i['keys']}
@@ -93,7 +96,8 @@ def main():
                 'runtime_sha256': sha(paths['queries']), 'tokenizer_sha256': sha(checkpoint / 'tokenizer.json'),
                 'grid': GRID[a.model_family], 'formal_threshold': spec['threshold'], 'generation': gen,
                 'script_sha256': sha(Path(__file__)), 'scope': 'test descriptive sensitivity only; no selection',
-                'runtime_gold_access': 'none', 'max_length': 2048}
+                'runtime_gold_access': 'none', 'max_length': 2048, 'sef_selection': policy,
+                'selection_helper_sha256': sha(Path(__file__).with_name('sef_selection.py'))}
     fp = digest(contract)
     folder = owner / a.dataset / a.model_family
     old = folder / 'contract.json'
@@ -107,7 +111,7 @@ def main():
     else:
         atomic(old, contract)
     atomic(folder / f'plan-{a.limit}.json', {'n': a.limit, 'workers': a.workers, 'canonical_ids_sha256': digest([i['id'] for i in inputs]),
-           'max_new_sef_requests': 20 * a.limit, 'max_qa_conditions': 4 * a.limit})
+           'max_new_sef_requests': sum(len(i['keys'])-len(i['protected']) for i in inputs), 'max_qa_conditions': 4 * a.limit})
     if not a.execute: print(json.dumps({'status': 'planned', 'n': a.limit, 'folder': str(folder)})); return
     service = requests.get(a.endpoint + '/status', timeout=10); service.raise_for_status(); status = service.json()
     if status['checkpoint'] != str(checkpoint) or status.get('max_length') != 2048 or status.get('model_type') != 'modernbert': raise ValueError('SEF service identity mismatch')
@@ -120,7 +124,7 @@ def main():
             if old['status'] == 'success' and old['fingerprint'] == fp: return
             raise ValueError('Invalid score recovery')
         scores = []
-        for index, key in enumerate(item['keys']):
+        for index, key in enumerate(k for k in item['keys'] if k not in set(item['protected'])):
             cid = f'{a.dataset}:{a.model_family}:{item["id"]}:{index}:{key}'
             r = requests.post(a.endpoint + '/score', json={'candidate_id': cid,
                 'input_text': f'<question>{item["question"]}</question><context>{texts[key]}</context>', 'timeout_seconds': 90}, timeout=95)
@@ -141,7 +145,7 @@ def main():
                 if old['status'] == 'success' and old['fingerprint'] == fp: return
                 raise ValueError('Invalid QA recovery')
             scores = json.loads((folder / 'scores' / target.name).read_text())['scores']
-            keys, fallback = select(scores, tau)
+            keys, fallback = select_with_protection(item['keys'], item['protected'], scores, tau)
             prompt = ''.join(f'Wikipedia Title: {texts[k]}\n\n' for k in keys) + f'Question: {item["question"]}\nAnswer: '
             payload = {k: v for k, v in gen.items() if k != 'endpoint'}
             payload['messages'] = [{'role': 'system', 'content': SYSTEM}, {'role': 'user', 'content': prompt}]
@@ -188,7 +192,8 @@ def main():
                     answer, answer_protocol = extract_final_answer(choice['message']['content'], {**body.get('usage', {}), 'finish_reason': choice['finish_reason']})
             atomic(target, {'status': 'success', 'fingerprint': fp, 'query_id': item['id'], 'answer': answer,
                    'answer_protocol': answer_protocol, 'raw_response': body, 'keys': keys, 'fallback': fallback,
-                   'pre_count': 20, 'post_count': len(keys), 'qa_calls': 0 if reuse else (2 if recovery else 1),
+                   'protected_keys': item['protected'], 'scored_keys': [s['key'] for s in scores],
+                   'sef_selection': policy, 'pre_count': 20, 'post_count': len(keys), 'qa_calls': 0 if reuse else (2 if recovery else 1),
                    'format_recovery': recovery,
                    'payload_sha256': phash, 'reused_request': reuse['payload_sha256'] if reuse else None,
                    'seconds': time.perf_counter() - start, 'context_characters': sum(len(texts[k]) for k in keys)})
