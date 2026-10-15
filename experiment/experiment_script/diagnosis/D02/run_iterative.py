@@ -46,8 +46,17 @@ def extraction_payload(q,keys,texts):
         'response_format':{'type':'json_schema','json_schema':{'name':'grounded_relations','strict':True,'schema':schema}}}
 
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--dataset',choices=('hotpotqa','two_wiki','musique'),required=True);p.add_argument('--limit',type=int,choices=(1,10,100),required=True);p.add_argument('--workers',type=int,default=5);p.add_argument('--preflight-only',action='store_true');a=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--dataset',choices=('hotpotqa','two_wiki','musique'),required=True);p.add_argument('--limit',type=int,choices=(1,10,100,1000),required=True);p.add_argument('--workers',type=int,default=5);p.add_argument('--preflight-only',action='store_true');p.add_argument('--full-authorization',type=Path);a=p.parse_args()
     if OWNER!=ROOT/'experiment/experiment_results/diagnosis/D02-r1':raise ValueError('Execute owned scripts only')
+    authorization=None
+    if a.limit==1000:
+        if not a.full_authorization:raise ValueError('Full authorization required')
+        authorization=load(a.full_authorization)
+        if not (authorization.get('approved') is True and authorization.get('candidate')=='D02-r1'
+                and authorization.get('dataset')==a.dataset=='musique' and authorization.get('limit')==1000
+                and authorization.get('generation')==GEN and authorization.get('qa_endpoint')==QA
+                and authorization.get('reranker_endpoint')==RR and authorization.get('reranker_model')==RRMODEL):
+            raise ValueError('Authorization scope mismatch')
     folder=OWNER/a.dataset;runtime=ROOT/'experiment/shared/01_corpora'/a.dataset/'runtime.jsonl'
     canonical=[{'id':r['id'],'question':r['question']} for r in map(json.loads,runtime.read_text().splitlines())]
     assert len(canonical)==1000 and len({r['id'] for r in canonical})==1000
@@ -67,16 +76,30 @@ def main():
     cp={'candidate':'D02-r1','dataset':a.dataset,'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip(),'source_sha256':{p.name:sha(p) for p in Path(__file__).parent.glob('*.py')},
         'runtime_sha256':sha(runtime),'ordered_id_sha256':digest([r['id'] for r in canonical]),'ref_contract_sha256':sha(source/'contract.json'),'reference_items_sha256':digest(records),'index_fingerprint':refcp['index_fingerprint'],
         'generation':GEN,'system':SYSTEM,'qa_endpoint':QA,'reranker_endpoint':RR,'reranker_model':RRMODEL,'ordering':{'frontier_size':3,'per_passage_facts':2,'total_facts_cap':8,'static_weight':.5,'conditional_weight':.5,'extraction_max_tokens':2500},'runtime_gold_access':'none','index_instances':0}
+    execution_cp=cp
+    if (folder/'contract.json').exists() and load(folder/'contract.json')!=cp:
+        oldcp=load(folder/'contract.json');operational={'source_commit','source_sha256'}
+        if not authorization or {k:v for k,v in oldcp.items() if k not in operational}!={k:v for k,v in cp.items() if k not in operational}:
+            raise ValueError('Result-defining contract changed')
+        for name,value in oldcp['source_sha256'].items():
+            if sha(OWNER/'scripts'/name)!=value:raise ValueError('Original frozen scripts changed')
+        cp=oldcp
     fp=digest(cp)
-    if (folder/'contract.json').exists() and load(folder/'contract.json')!=cp:raise ValueError('Contract changed')
-    atomic(folder/'contract.json',cp)
+    if not (folder/'contract.json').exists():atomic(folder/'contract.json',cp)
+    if authorization:
+        prior=load(folder/'summary-100.json')
+        if prior['completed']!=100 or prior['decision']!='passed' or prior['contract_sha256']!=fp:raise ValueError('Invalid audited prefix')
+        for c in canonical[:100]:
+            saved=load(folder/'items'/f'{c["id"]}.json')
+            if saved['status']!='success' or saved['query_id']!=c['id'] or saved['fingerprint']!=fp:raise ValueError('Invalid prefix success')
+        atomic(folder/'full-execution.json',{'at':now(),'execution_contract':execution_cp,'reused_result_contract_sha256':fp,'authorization_sha256':sha(a.full_authorization),'validated_prefix_reused':100})
     services={}
     for url,model in ((QA,MODEL),(RR,RRMODEL)):
         resp=requests.get(url+'/models',timeout=10,allow_redirects=False);resp.raise_for_status();body=resp.json();assert model in [m['id'] for m in body['data']];services[url]=body
     atomic(folder/f'preflight-{a.limit}.json',{'at':now(),'models':services,'workers':a.workers,'memory':subprocess.check_output(['free','-h'],text=True),'max_extraction':a.limit,'max_qa':a.limit,'max_recovery':a.limit,'max_rerank':20*a.limit,'gold_access':'none'})
     if a.preflight_only:return
     if a.limit>1 and not (folder/'summary-1.json').exists():raise ValueError('Missing smoke1')
-    if a.limit==100 and load(folder/'summary-10.json')['decision']!='passed':raise ValueError('Smoke10 not passed')
+    if a.limit>=100 and load(folder/'summary-10.json')['decision']!='passed':raise ValueError('Smoke10 not passed')
     start=time.monotonic();lock=threading.Lock();active=0;peak=0
     def one(c):
         nonlocal active,peak
@@ -157,13 +180,13 @@ def main():
         if r['answer']!=old['answer'] or r['keys']!=old['keys']:
             audits.append({'id':i,'question':r['question'],'before':{'answer':old['answer'],'keys':old['keys'],'metrics':bm,'contexts':[texts[k] for k in old['keys']]},
                 'after':{'answer':r['answer'],'keys':r['keys'],'metrics':m,'contexts':[texts[k] for k in r['keys']]},'delta_f1':m['f1']-bm['f1'],'trace':r['trace'],'facts':r['facts'],'cause_status':'needs offline inspection; no gold tuning'})
-    summary={'at':now(),'candidate':'D02-r1','dataset':a.dataset,'stage':f'smoke-{a.limit}','requested':a.limit,'completed':len(rows),'failed':0,'duplicates':0,'baseline':base,'iterative':candidate,
+    summary={'at':now(),'candidate':'D02-r1','dataset':a.dataset,'stage':('full' if a.limit==1000 else f'smoke-{a.limit}'),'requested':a.limit,'completed':len(rows),'failed':0,'duplicates':0,'baseline':base,'iterative':candidate,
         'static_rerank_comparator':static_comparator,'delta_em_pp':de,'delta_f1_pp':df,'decision':decision,'selection':'hold','activated_queries':activated,'changed_order':sum(r['keys']!=r['original_keys'] for r in rows),'valid_facts':sum(len(r['facts']) for r in rows),'rejected_facts':sum(len(r['rejected_facts']) for r in rows),
         'avg_k':sum(len(r['keys']) for r in rows)/len(rows),'avg_context_characters':sum(r['context_characters'] for r in rows)/len(rows),'avg_final_prompt_tokens':sum((r.get('format_recovery') or r['raw_response'])['usage']['prompt_tokens'] for r in rows)/len(rows),
         'calls':calls,'actual_usage':usage,'reused_qa_items':sum(bool(r['reused_from']) for r in rows),'wall_seconds':time.monotonic()-start,'workers':a.workers,'peak_query_concurrency':peak,'runtime_gold_access':'none','cost_scope':'ordering+QA replay only','contract_sha256':fp}
     dest=folder/f'summary-{a.limit}.json';atomic(dest,summary);atomic(folder/f'paired-audit-{a.limit}.json',audits)
     atomic(folder/f'closed-{a.limit}.json',{'status':'closed','ordered_ids':ids,'summary_sha256':sha(dest)})
-    with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as f:f.write(f'\n- {now()} D02 {a.dataset} smoke-{a.limit} {len(rows)}/{a.limit}; `{dest}`; source {cp["source_commit"]}; {decision}; EM/F1/ER/FCR/Recall1,2,5/coverage5/full5/K/calls/tokens/protocol; runtime Gold none; selection hold.\n')
+    with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as f:f.write(f'\n- {now()} D02 {a.dataset} {summary['stage']} {len(rows)}/{a.limit}; `{dest}`; source {cp["source_commit"]}; {decision}; EM/F1/ER/FCR/Recall1,2,5/coverage5/full5/K/calls/tokens/protocol; runtime Gold none; selection hold.\n')
     print(json.dumps({k:v for k,v in summary.items() if k not in ('baseline','iterative')},indent=2),flush=True)
 
 if __name__=='__main__':main()

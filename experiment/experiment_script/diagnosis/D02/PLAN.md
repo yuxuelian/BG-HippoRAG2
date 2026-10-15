@@ -32,3 +32,8 @@ quality_champion: 不变，D01/DCF参考；本候选初始hold。
 - [complete] 汇总报告与hold结论（未更新论文）
 
 r1 freeze d97e41f。MuSiQue100：DCF F1 38.28、静态40.82、迭代41.27；EM27/29/29；FCR41不变。条件化相对静态仅+0.446pp F1且EM不变、仅2题F1变化，不认为已证明有效。54题激活/34题不同于静态顺序；合法事实179/拒绝254。Hotpot10迭代F1 -9.67pp、2Wiki -10pp不扩100。r1合计120抽取+40新QA+509rerank，0恢复/失败；报告D02-r1/REPORT.md。旧full授权不覆盖本候选，保持hold。
+
+## 本次MuSiQue full续跑
+用户对“D02当前版本继续MuSiQue1000题”回复“允许”；仅musique，Hotpot/2Wiki不扩大。授权D02-r1/FULL_AUTHORIZATION.json。回滚基线8163b28。新增full编排不改抽取、frontier、rank融合、QA或评分；语义contract逐字段相等，原scripts hash核验后保留原success指纹，执行源码/commit另记full-execution。100题成功前缀直接复用；新增最多900抽取+900QA+900限定恢复+18000rerank，均loopback/workers5。未完成前不声明全量结果，不晋升或改论文。
+- [in_progress] 授权范围核验、source freeze和full启动
+- [pending] MuSiQue1000完整计数、指标、资源及相对静态配对审计
