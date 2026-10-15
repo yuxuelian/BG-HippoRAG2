@@ -1,0 +1,29 @@
+# D02：问题条件化桥接关系迭代排序
+
+rollback_baseline: 0d6e2fd0de111b6b2d422d06301c28354b0a81ee
+quality_champion: 不变，D01/DCF参考；本候选初始hold。
+
+假设：对固定DCF最终集合，用有原文证据的关系三元组更新桥接实体frontier、迭代重排，可改善答案质量，而无需提高FCR。
+
+## 固定机制（运行前登记）
+1. 一次非thinking结构化抽取：问题+最终原文段落，最多共8条、每段2条subject/relation/object/quote，实体和关系必须逐字在quote中，quote必须逐字在对应段落中；不生成答案/思维链。无效事实丢弃并登记，不当作已验证关系。三元组全体提前抽取，但下一步评分仅使用已选段落中的事实。
+2. 用bge-reranker-v2-m3对原问题评分，第一段取静态相关性第一。
+3. 每次从已选段落合法事实中建立多个桥接实体（object优先，其次subject），优先连接剩余段落标题，排除已覆盖标题实体；最多保留3个候选实体，原文quote只取涉及frontier的已选事实，最多4条。
+4. 用`原问题+frontier实体+已选事实引文`重排全部剩余段落。将静态与条件排名按等权normalized reciprocal rank融合（两路各0.5），不是混合未校准logit；每步仅选1段，重新更新frontier。没有可连接frontier时按静态排序继续，并明确记录no-frontier，不伪称激活。
+5. 保留全部原段落，不改写QA文本/提示、不删除/添加证据、不插入抽取事实给QA。完整排列交给原QA模型。
+
+保留3个候选实体是frontier alternatives，不是beam search完整路径；不声称全局最优链。此版本不训练分类器、不更换模型、不用gold抽取/排序/判断。
+
+## 验证
+三集canonical前1→10→100；每数据集进程串行workers5；D01仍运行时等待其退出，避免共享服务过载。gold只在本阶段全部生成完成后读取评分。
+参考：冻结DCF成功item精确payload、生成、runtime/index/文本hash核验后复用，另报告已有D01统一重排同prefix作为描述性参照，避免把静态reranking收益误归条件化机制。历史参考与当前服务可能有波动，不称严格因果。
+指标EM/F1、ER/FCR、Recall1/2/5/coverage5/full5、完整链条件EM、K/tokens/calls/耗时、frontier激活率、合法/非法facts、changed-order和逐题regression。
+10题F1低于DCF超过2pp或EM低于超过5pp时hold并逐题诊断，不扩100；其余自动100。候选改善仍hold，待100审计与full明确授权。此前D01全量授权不覆盖D02。
+
+每query至多1次关系抽取(max_tokens=2500)+1次最终QA(max2000，最多一次原受限格式恢复)，最多K<=20次rerank。三集100合计上限300抽取+300QA+300恢复，rerank<=6000；所有服务127.0.0.1，禁止重定向，无网络自动重试。成功per-item/checkpoint只复用，失败不自动掩盖。
+
+## 阶段
+- [complete] 实现与5项无模型单测/语法检查
+- [in_progress] 冻结及预检；等待D01释放服务后运行
+- [pending] 同prefix smoke1/10，失败归因；通过条件100
+- [pending] 汇总与hold/promote/reject结论（不直接更新论文）
