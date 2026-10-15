@@ -28,5 +28,7 @@ quality_champion: 不变，D01/DCF参考；本候选初始hold。
 - [in_progress] r1修复过严关系标签逐字校验/只标题连接限制，原结果保留D02，新输出D02-r1；基线369eb8c；同首题重启
 
 首题输出有7条事实被拒，主要为consists of与原文consisting of等关系标签转述；原静态首段中的实体可在其他正文出现却不在标题，导致条件化零激活。r1只修抽取/连接协议，不调融合权重或利用gold。关系引文逐字并不证明三元组语义正确，后续审计需检查。
-- [pending] 同prefix smoke1/10，失败归因；通过条件100
-- [pending] 汇总与hold/promote/reject结论（不直接更新论文）
+- [complete] 同prefix smoke1/10，失败归因；MuSiQue通过并完成100，Hotpot/2Wiki退化hold
+- [complete] 汇总报告与hold结论（未更新论文）
+
+r1 freeze d97e41f。MuSiQue100：DCF F1 38.28、静态40.82、迭代41.27；EM27/29/29；FCR41不变。条件化相对静态仅+0.446pp F1且EM不变、仅2题F1变化，不认为已证明有效。54题激活/34题不同于静态顺序；合法事实179/拒绝254。Hotpot10迭代F1 -9.67pp、2Wiki -10pp不扩100。r1合计120抽取+40新QA+509rerank，0恢复/失败；报告D02-r1/REPORT.md。旧full授权不覆盖本候选，保持hold。
