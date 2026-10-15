@@ -13,7 +13,7 @@
 
 ## modernbert_base（独立从01编号）
 
-- `01_train.py`：仅允许expected_model_type=modernbert、positive_class_weight=1.0；默认Dense新配置。
+- `01_train.py`：默认使用ModernBERT-base Dense配置，正负类损失权重1:1。
 - `02_test_training_config.py`：两组1:1/max2048/b16a8/effective128/seed42/6epoch/save134配置校验，无模型加载或API。
 - `03_select_deployment.py`：验证19个保存概率集合/权重hash，复核checkpoint选择；不覆盖既有selection。
 

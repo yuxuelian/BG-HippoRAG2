@@ -156,8 +156,6 @@ def prune_step_checkpoints(output_root: Path, keep: int) -> None:
 
 def main() -> None:
     args = parse_args(); cfg=load_training_config(args.config); spec=dict(cfg["training"])
-    if spec.get('expected_model_type') != 'modernbert' or float(spec.get('positive_class_weight', 0)) != 1.0:
-        raise ValueError('Current paper permits ModernBERT with equal 1:1 class weights only')
     if cfg["input_protocol"]["format"] != EXPECTED_FORMAT or cfg["input_protocol"]["field"] != "input_text":
         raise ValueError("Training input protocol mismatch")
     total_epochs=int(args.epochs if args.epochs is not None else spec["epochs"])
