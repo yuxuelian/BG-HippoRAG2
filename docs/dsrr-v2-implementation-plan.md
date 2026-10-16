@@ -9,6 +9,8 @@ rollback b3c6150；用户要求先评价后台结果，再运行优化完整组�
 先等DP02释放服务完成后再启动本候选；canonical1/10→通过100（不需新DeepSeek，全部旧计划缓存存在才运行），失败/退化hold逐题审计，不full。各dataset串行workers5，一个只读索引实例；新增独立输出DSRR02，不覆盖DP02。
 调用预算首10每集off1+on最多40<=1230本机请求（缓存复用减少）；100上限12300本机请求，零新外部分解；实际成本按组件记录，不伪称低成本。计划复用须prompt/schema语义许可，仅使用已保存原计划，不改变其含义。
 
-- [in_progress] 实现/模型free测试/源码冻结，等待旧DP02完成
-- [pending] 汇总DP02三集100，并进行新候选canonical1/10
-- [pending] 达标条件100、组件整体收益与内部执行审计
+- [complete] 实现/25相关模型free测试/源码冻结e7a9d5d
+- [complete] 汇总旧DP02可用完整阶段：Hotpot100，另两集10；2Wiki80途中外部503停止，5请求不确定，未冒充三集100
+- [complete] 新三集canonical1/10完整；Hotpot扩100在39success时矛盾拒答协议中断，保持hold不晋升
+
+整体结果新旧10题：Hotpot50/68.67→50/68.67，2Wiki80/80→90/90，MuSiQue30/37.5→20/27.5；非稳定提升。报告DSRR02/REPORT.md、PREVIOUS_METRICS.md，台账docs/dsrr02-validation-ledger.md。新外部调用0。
