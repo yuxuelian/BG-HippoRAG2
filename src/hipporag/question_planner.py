@@ -1,0 +1,47 @@
+"""Optional OpenAI-compatible decomposition-only provider. Never receives context/Gold.
+
+No endpoint is inferred from model name; no redirects, automatic retries or
+silent model substitution. Provider quota approval belongs to the experiment runner.
+"""
+import os
+from urllib.parse import urlsplit
+import httpx
+from .qa_rescue import ProtocolError
+
+
+class QuestionPlanner:
+    def __init__(self, model, base_url, api_key_env=None, json_mode='json_object'):
+        parsed = urlsplit(base_url)
+        if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password or parsed.query:
+            raise ValueError('Invalid planner base URL; credentials must not be in URL')
+        if json_mode not in ('json_object','json_schema'):raise ValueError('Unsupported planner JSON mode')
+        self.model = model; self.base_url = base_url.rstrip('/'); self.json_mode = json_mode
+        key = os.environ.get(api_key_env) if api_key_env else None
+        if api_key_env and not key:raise ValueError(f'Planner credential environment variable not set: {api_key_env}')
+        headers = {'Authorization': f'Bearer {key}'} if key else {}
+        self.client = httpx.Client(timeout=120, follow_redirects=False, headers=headers)
+
+    def __call__(self, messages, schema, budget):
+        # Engine passes ONLY question at plan stage; enforce boundary at transport too.
+        import json
+        data = json.loads(messages[-1]['content'])
+        if set(data) != {'question'}:raise ProtocolError('Planner must only receive original question, not context/history/gold')
+        response_format = {'type':'json_object'} if self.json_mode=='json_object' else {
+            'type':'json_schema','json_schema':{'name':'question_decomposition','strict':True,'schema':schema}}
+        transport_messages = [dict(m) for m in messages]
+        if self.json_mode == 'json_object':
+            transport_messages[0]['content'] += '\nReturn a JSON object matching this schema exactly: ' + json.dumps(schema)
+        body = {'model':self.model,'messages':transport_messages,'temperature':0,'max_tokens':budget,
+                'enable_thinking':False,'chat_template_kwargs':{'enable_thinking':False},'response_format':response_format}
+        r=self.client.post(self.base_url+'/chat/completions',json=body)
+        r.raise_for_status();obj=r.json()
+        if len(obj.get('choices',[]))!=1:raise ProtocolError('Planner returned unexpected choices')
+        choice=obj['choices'][0];text=choice['message'].get('content');usage=obj.get('usage',{})
+        if not isinstance(text,str) or not text.strip():raise ProtocolError('Planner returned no structured content')
+        meta={k:usage.get(k) for k in ('prompt_tokens','completion_tokens','total_tokens')}
+        meta.update({'finish_reason':choice.get('finish_reason'),'model':obj.get('model',self.model),
+                     'requested_model':self.model,'endpoint':self.base_url,'response_id':obj.get('id'),
+                     'input_token_counter':'provider_usage; no local planner tokenizer configured'})
+        return text,meta
+
+    def close(self):self.client.close()

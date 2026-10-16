@@ -15,8 +15,11 @@ class HippoRescueAdapter:
     def __init__(self, rag):
         self.rag = rag; self.config = rag.global_config
         self.http = httpx.Client(timeout=120, follow_redirects=False)
+        self.planner_client = None
 
-    def close(self): self.http.close()
+    def close(self):
+        if self.planner_client is not None: self.planner_client.close()
+        self.http.close()
 
     def branches(self, question, native_k, dense_k, round_number=0, native_solution=None):
         rag = self.rag; cfg = self.config
@@ -83,13 +86,18 @@ class HippoRescueAdapter:
         response = self.http.get(endpoint + '/models'); response.raise_for_status()
         if cfg.llm_name not in [m['id'] for m in response.json().get('data', [])]:
             raise ProtocolError('QA endpoint model identity mismatch')
+        if cfg.planner_model_name:
+            from .question_planner import QuestionPlanner
+            self.planner_client = QuestionPlanner(cfg.planner_model_name, cfg.planner_base_url,
+                                                  cfg.planner_api_key_env, cfg.planner_json_mode)
         initial, selection = self.initial(solution.question, solution)
         settings = RescueSettings(rounds_per_step=cfg.rescue_rounds_per_step,
             rounds_per_question=cfg.rescue_rounds_per_question, max_calls=cfg.rescue_max_calls,
             input_tokens=cfg.qa_input_token_limit, context_window=cfg.qa_context_window,
             plan_tokens=cfg.rescue_plan_tokens, answer_tokens=cfg.rescue_answer_tokens,
             seed_tokens=cfg.rescue_seed_tokens)
-        result = SequentialRescue(self.llm, self.retrieve, self.token_count, settings, emit).run(solution.question, initial)
+        result = SequentialRescue(self.llm, self.retrieve, self.token_count, settings, emit,
+                                  planner=self.planner_client).run(solution.question, initial)
         result['initial_selection'] = selection
         result['initial_context_ids'] = [p.id for p in initial]
         return result
@@ -108,7 +116,8 @@ class HippoRescueAdapter:
             'index_manifest_sha256': hashlib.sha256(index_path.read_bytes()).hexdigest(),
             'source_sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in
                 (Path(__file__), Path(__file__).with_name('qa_rescue.py'), Path(__file__).with_name('HippoRAG.py'),
-                 Path(__file__).with_name('passage_rerank.py'), Path(__file__).parent / 'utils/config_utils.py')},
+                 Path(__file__).with_name('passage_rerank.py'), Path(__file__).with_name('question_planner.py'),
+                 Path(__file__).parent / 'utils/config_utils.py')},
         }
         root = Path(self.config.qa_trace_dir).resolve()
         index_root = index_path.parent.resolve()

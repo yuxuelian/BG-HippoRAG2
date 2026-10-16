@@ -79,6 +79,10 @@ def parse_args():
     parser.add_argument("--qa_dense_top_k", type=int, default=5, help="Number of reranked dense passages to merge into QA context")
     parser.add_argument("--qa_dense_candidate_top_k", type=int, default=30, help="Number of dense candidates sent to the passage reranker")
     parser.add_argument('--sequential_rescue', action='store_true', help='Enable sequential QA and bounded failed-step retrieval rescue (HippoRAG only)')
+    parser.add_argument('--planner_model_name', help='Decomposition-only model, e.g. deepseek-ai/DeepSeek-V4.1-Flash')
+    parser.add_argument('--planner_base_url', help='Explicit OpenAI-compatible planner API base URL')
+    parser.add_argument('--planner_api_key_env', help='Environment variable NAME containing planner credential, never the key itself')
+    parser.add_argument('--planner_json_mode', choices=['json_object', 'json_schema'], default='json_object')
     parser.add_argument('--sef', action='store_true', help='Filter only Native tail; all Dense passages bypass SEF')
     parser.add_argument('--sef_endpoint')
     parser.add_argument('--sef_checkpoint')
@@ -149,6 +153,8 @@ def main():
         qa_dense_candidate_top_k=args.qa_dense_candidate_top_k,
         sequential_rescue_enabled=args.sequential_rescue, qa_workers=args.qa_workers,
         qa_trace_dir=args.qa_trace_dir,
+        planner_model_name=args.planner_model_name, planner_base_url=args.planner_base_url,
+        planner_api_key_env=args.planner_api_key_env, planner_json_mode=args.planner_json_mode,
         read_only_index=args.read_only_index,
         sef_enabled=args.sef, sef_endpoint=args.sef_endpoint, sef_checkpoint=args.sef_checkpoint,
         sef_threshold=args.sef_threshold, native_keep_top_k=args.native_keep_top_k,

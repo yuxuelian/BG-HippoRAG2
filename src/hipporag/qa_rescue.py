@@ -102,8 +102,11 @@ class SequentialRescue:
     emit(event) may persist each request/response for runner-owned audit/recovery.
     """
     def __init__(self, llm: Callable, retrieve: Callable, token_count: Callable,
-                 settings=RescueSettings(), emit: Callable | None = None):
+                 settings=RescueSettings(), emit: Callable | None = None,
+                 planner: Callable | None = None, planner_token_count: Callable | None = None):
         self.llm = llm; self.retrieve = retrieve; self.token_count = token_count
+        self.planner = planner
+        self.planner_token_count = planner_token_count
         self.settings = settings; self.emit = emit or (lambda event: None)
 
     def run(self, question, initial):
@@ -115,12 +118,17 @@ class SequentialRescue:
         def ask(kind, system, data, schema, budget):
             if len(calls) >= self.settings.max_calls: raise BudgetExceeded('model_call_budget')
             messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
-            n = self.token_count(messages)
-            if type(n) is not int or n < 1: raise ProtocolError('Invalid tokenizer count')
-            if n > self.settings.input_tokens or n + budget > self.settings.context_window:
+            external_plan = kind == 'plan' and self.planner is not None
+            counter = self.planner_token_count if external_plan else self.token_count
+            n = counter(messages) if counter is not None else None
+            if n is not None and (type(n) is not int or n < 1): raise ProtocolError('Invalid tokenizer count')
+            if external_plan and n is None and len(json.dumps(messages, ensure_ascii=False)) > 16000:
+                raise BudgetExceeded('planner_input_character_guard')
+            if n is not None and (n > self.settings.input_tokens or n + budget > self.settings.context_window):
                 raise BudgetExceeded('context_budget_exhausted')
             event('request', component=kind, messages=messages, schema=schema, max_tokens=budget, input_tokens=n)
-            raw, metadata = self.llm(messages, schema, budget)
+            caller = self.planner if external_plan else self.llm
+            raw, metadata = caller(messages, schema, budget)
             calls.append({'component': kind, 'metadata': metadata})
             event('response', component=kind, raw=raw, metadata=metadata)
             if metadata.get('finish_reason') != 'stop': raise ProtocolError(f'{kind} did not finish normally')
@@ -161,9 +169,15 @@ class SequentialRescue:
             obj['answer'] = value.strip(); return obj
         failure = None
         try:
-            plan = ask('plan', 'Compile the question into 2-4 short sequential subquestions. JSON only, no factual answers or reasoning. '
-                       'Earlier answers may identify entities for later questions; comparisons ask both attributes separately. '
-                       'No context is provided at this stage: lack of known answers is not a reason to omit decomposition. Do not repeat the original question.',
+            plan = ask('plan', 'Decompose the original multi-hop question into 2-4 executable short subquestions. JSON only, no factual answers or reasoning trace. '
+                       'Preserve every entity qualifier, date, work version, comparison direction and target answer type. Never invent an entity or factual answer. '
+                       'Resolve dependencies by referencing the answer to a numbered earlier subquestion, not by guessing its value. '
+                       'Interpret descriptive noun phrases compositionally as relations/constraints, not as literal names or nicknames unless explicitly marked as such. '
+                       'For comparisons, separately obtain the relevant attribute of each original entity; preserve earlier/later, older/younger and the original requested object (film vs director). '
+                       'Keep entity categories distinct: a person, alias, organization and work are not interchangeable. First identify the requested related entity, then ask its attribute. '
+                       'Avoid tautological identity questions when an entity is already named. Do not add temporal qualifiers or reinterpret a broad relation as a narrower one without textual support in the question. '
+                       'A later filter need not be the final answer: retain the requested entity rather than returning the date/condition value. '
+                       'No context is provided: unknown facts are not a reason to omit decomposition. Do not repeat the original question; the runner answers it as the final step.',
                        {'question': question}, object_schema({'subquestions': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 2, 'maxItems': 4}}), self.settings.plan_tokens)
             qs = plan['subquestions']
             if not isinstance(qs, list) or not 2 <= len(qs) <= 4 or any(not isinstance(q, str) or not q.strip() or len(q) > 500 for q in qs):
