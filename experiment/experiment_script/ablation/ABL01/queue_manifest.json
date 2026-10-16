@@ -1,0 +1,25 @@
+{
+  "status": "planned_pending_external_budget_confirmation",
+  "datasets": ["hotpotqa", "two_wiki", "musique"],
+  "questions_per_dataset": 1000,
+  "workers": 5,
+  "dataset_concurrency": 1,
+  "conditions": [
+    {"id": "C000", "dcd": false, "sef": false, "dsrr": false},
+    {"id": "C100", "dcd": true, "sef": false, "dsrr": false},
+    {"id": "C010", "dcd": false, "sef": true, "dsrr": false},
+    {"id": "C110", "dcd": true, "sef": true, "dsrr": false},
+    {"id": "C001", "dcd": false, "sef": false, "dsrr": true},
+    {"id": "C101", "dcd": true, "sef": false, "dsrr": true},
+    {"id": "C011", "dcd": false, "sef": true, "dsrr": true},
+    {"id": "C111", "dcd": true, "sef": true, "dsrr": true}
+  ],
+  "dcd_off_initial": {"native": 20, "dense": 0},
+  "dcd_on_initial": {"native": 15, "raw_dense": 30, "dense": 5},
+  "dcd_off_rescue": {"native": 10, "dense": 0, "sef": false},
+  "dcd_on_rescue": {"native": 5, "raw_dense": 30, "dense": 5, "sef": false},
+  "max_new_external_planner_calls": 9000,
+  "automatic_external_retries": 0,
+  "full_size_gate_waiver": "user_requested_direct_full; known smoke regressions remain recorded",
+  "external_budget_approved": false
+}
