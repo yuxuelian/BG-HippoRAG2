@@ -67,7 +67,7 @@ class ReviewedPlanner:
         return json.dumps(final,ensure_ascii=False),{**meta,'plan_review':{'accepted':ok,'repaired':not ok}}
 def main():
     p=argparse.ArgumentParser();p.add_argument('--dataset',choices=('hotpotqa','two_wiki','musique'),required=True);p.add_argument('--limit',type=int,choices=(1,10,100),required=True);p.add_argument('--workers',type=int,default=5);p.add_argument('--preflight-only',action='store_true');a=p.parse_args()
-    if OWNER!=ROOT/'experiment/experiment_results/diagnosis/DSRR03-think':raise ValueError('Owned scripts only')
+    if OWNER!=ROOT/'experiment/experiment_results/diagnosis/DSRR03-think-r1':raise ValueError('Owned scripts only')
     models=shared_models();pc=models['ds_llm'];qc=models['generate_llm']
     planner_body=component_generation_body(pc.get('extra_body'),'planner');qa_body=component_generation_body(qc.get('extra_body'),'QA')
     assert planner_body['enable_thinking'] is True and qa_body['enable_thinking'] is False, 'Expected ds_llm thinking on and QA thinking off'
