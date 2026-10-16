@@ -20,6 +20,8 @@ loopback9999 Qwen3.5-9B-AWQ-4bit temp0/thinking双旗标false；proposal max3500
 指标EM/F1/ER/FCR/Recall1,2,5/coverage5/full5、接受/交换/拒绝原因、上下文K/字符/QA实际tokens、各组件calls/tokens、并发/耗时/会计/Gold隔离、逐题regression。集合/FCR不变与非路径原位是硬不变量。
 
 ## 阶段
-- [in_progress] 实现、无模型单测、preflight与source freeze
-- [pending] canonical1/10，审计退化或零干预；符合门禁的集100
-- [pending] 汇总机制与质量结论，保持hold或明确reject，不直接更新论文
+- [complete] 实现、6项无模型单测、preflight与source freeze d1e8871
+- [complete] 三集canonical1/10；全部零接受/零交换，hold_no_intervention，不扩100
+- [complete] 汇总D03/REPORT.md和audit.json，保持hold，不修改论文
+
+30次proposal，0verifier/新QA/reranker/SEF，80997 tokens；所有QA精确复用原序。拒绝/abstain原因详见台账docs/diagnosis-path-order-ledger.md。未有真实在线局部交换，因此不能声称验证收益。首主体正向连续约束与描述锚点/自然事实方向不匹配是当前覆盖限制；比较分支不支持。下一候选需开发fixture先验证反向traversal/有证据的anchor绑定，不按测试gold放宽。
