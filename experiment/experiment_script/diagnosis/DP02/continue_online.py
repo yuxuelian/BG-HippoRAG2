@@ -58,7 +58,14 @@ def main():
         original=ROOT/rel
         if rel.startswith('experiment/experiment_results/diagnosis/DP02/scripts/'):
             original=OWNER/'scripts'/Path(rel).name
-        if sha(original)!=h:raise ValueError('Original source identity changed')
+        if sha(original)!=h:
+            if rel!='src/hipporag/qa_rescue_adapter.py':raise ValueError('Original source identity changed')
+            # The only permitted core change is passing planner_timeout; this runner
+            # calls adapter.llm/retrieve, not adapter.run's planner creation.
+            oldtext=subprocess.check_output(['git','show',previous['source_commit']+':'+rel],cwd=ROOT,text=True)
+            if hashlib.sha256(oldtext.encode()).hexdigest()!=h:raise ValueError('Original adapter commit hash mismatch')
+            current=original.read_text().replace('cfg.planner_api_key_env, cfg.planner_json_mode, cfg.planner_timeout)', 'cfg.planner_api_key_env, cfg.planner_json_mode)')
+            if current!=oldtext:raise ValueError('Adapter semantic change outside allowed timeout wiring')
     atomic(folder/'continuation-execution.json',{'execution_contract':cp,'original_contract_sha256':digest(previous),'authorization_sha256':sha(OWNER/'CONTINUATION_AUTHORIZATION.json'),'planner_timeout':planner_cfg.get('timeout',120)})
     cp=previous
     fp=digest(cp)
@@ -67,7 +74,7 @@ def main():
     statuses={}
     for url,model in [('http://127.0.0.1:9999/v1/models',MODEL),('http://127.0.0.1:12001/v1/models','bge-m3'),('http://127.0.0.1:12002/v1/models','bge-reranker-v2-m3')]:
         r=requests.get(url,timeout=10,allow_redirects=False);r.raise_for_status();statuses[url]=r.json();assert model in [m['id'] for m in r.json()['data']]
-    statuses['sef']='initial candidate snapshot reused exactly; no new classifier call' 
+    statuses['sef']='initial candidate snapshot reused exactly; no new classifier call'
     atomic(folder/f'preflight-{a.limit}.json',{'at':now(),'services':statuses,'memory':subprocess.check_output(['free','-h'],text=True),'workers':a.workers,'gold_runtime':'none','index_instances':1})
     start=time.monotonic();lock=threading.Lock();active=0;peak=0
     runtime_cfg=BaseConfig(llm_name=MODEL,llm_base_url='http://127.0.0.1:9999/v1',max_new_tokens=1000,temperature=0,max_retry_attempts=0,
