@@ -241,8 +241,14 @@ class DSRR:
                             object_schema({'action':{'type':'string','enum':['search','recheck','stop']},'query_seed':{'type':'string'},
                                 'evidence_ids':{'type':'array','items':{'type':'string','enum':[p.id for p in context]},'maxItems':5}}), 1000)
                         if route['action'] not in ('search','recheck','stop') or not isinstance(route['evidence_ids'],list) or len(route['evidence_ids'])>5 or not set(route['evidence_ids'])<={p.id for p in context}:raise ProtocolError('Invalid route')
-                        if route['action'] in ('recheck','stop') and route['query_seed'].strip():raise ProtocolError('query_seed must be empty for recheck/stop')
-                        if route['action']=='search' and ('chunk-' in route['query_seed'].lower() or len(route['query_seed'].split())>30):raise ProtocolError('Invalid search query_seed format')
+                        if route['action'] in ('recheck','stop') and route['query_seed'].strip():
+                            # query_seed is unused for recheck/stop: normalize instead of aborting the run.
+                            event('route_normalized', step=step, reason='seed_ignored_for_non_search', discarded_seed=route['query_seed'])
+                            route['query_seed']=''
+                        if route['action']=='search' and ('chunk-' in route['query_seed'].lower() or len(route['query_seed'].split())>30):
+                            # Malformed search seed: stop this subquestion's search, do not fabricate a query.
+                            event('route_normalized', step=step, reason='invalid_search_seed', discarded_seed=route['query_seed'])
+                            failure='invalid_search_seed'; break
                         event('route',step=step,decision=route,last_failure=result)
                         if route['action']=='stop':failure='route_stop';break
                         if route['action']=='recheck':
