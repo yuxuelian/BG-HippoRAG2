@@ -231,6 +231,7 @@ class BaseConfig:
     planner_base_url: Optional[str] = None
     planner_api_key_env: Optional[str] = None
     planner_timeout: float = 120
+    planner_extra_body: Optional[dict] = None
     planner_json_mode: str = 'json_object'  # provider-supported json_object or json_schema
     qa_workers: int = 5
     qa_trace_dir: Optional[str] = None
@@ -463,6 +464,11 @@ class BaseConfig:
                 raise ValueError(f'{name} must be a nonnegative integer')
         if not 0 <= self.sef_threshold <= 1:
             raise ValueError('sef_threshold must be in [0,1]')
+        from ..thinking_config import permitted_generation_body
+        if self.planner_model_name:
+            permitted_generation_body(self.planner_extra_body, 'planner')
+        if self.sequential_rescue_enabled:
+            permitted_generation_body(self.llm_extra_body, 'QA')
         if bool(self.planner_model_name) != bool(self.planner_base_url):
             raise ValueError('Planner model and base URL must be configured together')
         if self.planner_timeout <= 0:

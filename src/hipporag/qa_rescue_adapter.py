@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 from .qa_rescue import Passage, ProtocolError, RescueSettings, SequentialRescue, merge_passages, select_initial
 from .utils.misc_utils import compute_mdhash_id
+from .thinking_config import permitted_generation_body
 
 
 class HippoRescueAdapter:
@@ -67,14 +68,15 @@ class HippoRescueAdapter:
         cfg = self.config
         if not cfg.qa_tokenizer_url: raise ValueError('Exact QA tokenizer URL is required; no character-count approximation')
         r = self.http.post(cfg.qa_tokenizer_url, json={'model': cfg.llm_name, 'messages': messages,
-            'add_generation_prompt': True, 'chat_template_kwargs': {'enable_thinking': False}})
+            'add_generation_prompt': True, 'chat_template_kwargs': permitted_generation_body(
+                self.config.llm_extra_body, 'QA tokenizer')['chat_template_kwargs']})
         r.raise_for_status(); count = r.json().get('count')
         if type(count) is not int: raise ProtocolError('Tokenizer endpoint must return count')
         return count
 
     def llm(self, messages, schema, budget):
         result = self.rag.qa_llm.infer(messages, temperature=0, max_tokens=budget,
-            extra_body={'enable_thinking': False, 'chat_template_kwargs': {'enable_thinking': False}},
+            extra_body=permitted_generation_body(self.config.llm_extra_body, 'QA'),
             response_format={'type': 'json_schema', 'json_schema': {'name': 'qa_rescue', 'strict': True, 'schema': schema}})
         if not isinstance(result, (tuple, list)) or len(result) < 2: raise ProtocolError('Invalid LLM adapter response')
         return result[0], {**result[1], 'cache_hit': result[2] if len(result) > 2 else False}
@@ -89,7 +91,7 @@ class HippoRescueAdapter:
         if cfg.planner_model_name:
             from .question_planner import QuestionPlanner
             self.planner_client = QuestionPlanner(cfg.planner_model_name, cfg.planner_base_url,
-                                                  cfg.planner_api_key_env, cfg.planner_json_mode, cfg.planner_timeout)
+                                                  cfg.planner_api_key_env, cfg.planner_json_mode, cfg.planner_timeout, cfg.planner_extra_body)
         initial, selection = self.initial(solution.question, solution)
         settings = RescueSettings(rounds_per_step=cfg.rescue_rounds_per_step,
             rounds_per_question=cfg.rescue_rounds_per_question, max_calls=cfg.rescue_max_calls,
@@ -116,7 +118,7 @@ class HippoRescueAdapter:
             'index_manifest_sha256': hashlib.sha256(index_path.read_bytes()).hexdigest(),
             'source_sha256': {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in
                 (Path(__file__), Path(__file__).with_name('qa_rescue.py'), Path(__file__).with_name('HippoRAG.py'),
-                 Path(__file__).with_name('passage_rerank.py'), Path(__file__).with_name('question_planner.py'),
+                 Path(__file__).with_name('passage_rerank.py'), Path(__file__).with_name('question_planner.py'), Path(__file__).with_name('thinking_config.py'),
                  Path(__file__).parent / 'utils/config_utils.py')},
         }
         root = Path(self.config.qa_trace_dir).resolve()

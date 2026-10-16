@@ -1,0 +1,6 @@
+# 分解与QA独立thinking配置接线
+
+用户要求配置驱动，不由请求代码硬编码。baseline d059739（当前HEAD，未改共享配置/凭证）。
+新增planner_extra_body与QA既有llm_extra_body独立传递；main支持--planner_extra_body/--qa_extra_body JSON。QuestionPlanner请求和QA tokenizer/生成器均从相应配置归一化两个thinking旗标，不覆盖配置true为false。单旗标补齐、冲突/非bool报错，metadata记录effective_thinking。原历史实验冻结脚本不可据此称自动读取新设置，后续runner必须显式映射共享ds_llm.extra_body和generate_llm.extra_body。
+当前开发者运行约束禁止thinking-enabled runtime，因此true会明确阻止调用，而非偷偷false继续。共享ds_llm当前true预检被阻止，generate_llm false通过；本次无真实LLM测试/新外部调用，无密钥输出。27项相关单测通过。
+不声称已启动thinking分解，不修改用户共享YAML，也不在后台继续旧硬编码非thinking实验。生产语义质量没有新结果；本次只完成配置一致性、边界和单测。

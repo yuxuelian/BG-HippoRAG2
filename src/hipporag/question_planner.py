@@ -7,10 +7,12 @@ import os
 from urllib.parse import urlsplit
 import httpx
 from .qa_rescue import ProtocolError
+from .thinking_config import permitted_generation_body
 
 
 class QuestionPlanner:
-    def __init__(self, model, base_url, api_key_env=None, json_mode='json_object', timeout=120):
+    def __init__(self, model, base_url, api_key_env=None, json_mode='json_object', timeout=120, extra_body=None):
+        self.extra_body = permitted_generation_body(extra_body, 'planner')
         parsed = urlsplit(base_url)
         if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password or parsed.query:
             raise ValueError('Invalid planner base URL; credentials must not be in URL')
@@ -43,7 +45,7 @@ class QuestionPlanner:
         if self.json_mode == 'json_object':
             transport_messages[0]['content'] += '\nReturn a JSON object matching this schema exactly: ' + json.dumps(schema)
         body = {'model':self.model,'messages':transport_messages,'temperature':0,'max_tokens':budget,
-                'enable_thinking':False,'chat_template_kwargs':{'enable_thinking':False},'response_format':response_format}
+                **self.extra_body,'response_format':response_format}
         r=self.client.post(self.base_url+'/chat/completions',json=body)
         r.raise_for_status();obj=r.json()
         if len(obj.get('choices',[]))!=1:raise ProtocolError('Planner returned unexpected choices')
@@ -53,7 +55,7 @@ class QuestionPlanner:
         meta.update({'finish_reason':choice.get('finish_reason'),'model':obj.get('model',self.model),
                      'requested_model':self.model,'endpoint':self.base_url,'response_id':obj.get('id'),
                      'input_token_counter':'provider_usage; no local planner tokenizer configured',
-                     'purpose':purpose,'effective_thinking':False})
+                     'purpose':purpose,'effective_thinking':self.extra_body['enable_thinking']})
         return text,meta
 
     def close(self):self.client.close()
