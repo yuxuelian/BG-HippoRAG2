@@ -35,5 +35,7 @@ r1 freeze d97e41f。MuSiQue100：DCF F1 38.28、静态40.82、迭代41.27；EM27
 
 ## 本次MuSiQue full续跑
 用户对“D02当前版本继续MuSiQue1000题”回复“允许”；仅musique，Hotpot/2Wiki不扩大。授权D02-r1/FULL_AUTHORIZATION.json。回滚基线8163b28。新增full编排不改抽取、frontier、rank融合、QA或评分；语义contract逐字段相等，原scripts hash核验后保留原success指纹，执行源码/commit另记full-execution。100题成功前缀直接复用；新增最多900抽取+900QA+900限定恢复+18000rerank，均loopback/workers5。未完成前不声明全量结果，不晋升或改论文。
-- [in_progress] 授权范围核验、source freeze和full启动
-- [pending] MuSiQue1000完整计数、指标、资源及相对静态配对审计
+- [complete] 授权范围核验、source freeze c843e68和full启动
+- [complete] MuSiQue1000完整计数、指标、资源及相对静态配对审计
+
+全量：迭代EM32.1/F1 43.2043 vs原32.9/43.9064、静态31.9/42.8085；相对静态F1+0.396pp CI包含0。521激活，479未激活仍走静态导致主要损失；247无合法facts；完整链497题组贡献总体F1 -0.694pp。保持hold，不晋升。输出D02-r1/full-diagnosis/REPORT.md、INTERPRETATION.md及diagnostics/changed-cases.json。追加诊断零模型调用。

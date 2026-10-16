@@ -41,3 +41,18 @@ MuSiQue100相对DCF：F1 +2.988pp，paired bootstrap95% CI [-2.060,8.277]，Wilc
 54个active题相对静态均值F1 +0.826pp；46个inactive题差0。41个完整链题相对静态EM/F1均无变化；2个F1变化全部来自不完整链题。因此现有证据不支持“迭代修复完整证据利用”这一具体机制主张。
 新发现：原D02首轮静态rank与历史D01静态rank，2Wiki10/ MuSiQue100各1题不同；请求payload完全相同，微小得分波动使近分项换序。必须区分“相对本次首轮静态不同34题”和“相对历史D01顺序不同35题”。前者是算法内顺序改变，后者含后端波动，不能全部归条件化机制。已选prefix引文、集合/ID/指纹核验通过。
 初次离线核验强制静态rank相等而触发断言；后改为记录不一致并收紧比较解释，未修改任何在线结果或重跑模型。决策仍hold；下一在线扩样需用户明确批准D02范围，不继承D01授权。
+
+## MuSiQue full新授权
+
+用户对“D02当前版本继续MuSiQue1000题，复用已完成100题”回复“允许”。范围仅MuSiQue，不含Hotpot/2Wiki；授权D02-r1/FULL_AUTHORIZATION.json。回滚8163b28，full编排freeze c843e68；方法仍d97e41f，不改参数。
+preflight通过服务模型、原scripts hash、所有语义contract、100成功prefix指纹核验；原contract/items不覆盖，执行身份另记musique/full-execution.json。full进程已启动，workers5；最多新900抽取+900QA+900受限恢复+18000rerank（实际复用可减少），全部loopback，无新SEF/索引/权重加载。源脚本diagnosis/D02，执行副本D02-r1/full-scripts；日志D02-r1/logs/musique-full.log，结果musique/summary-1000.json。selection仍hold，待完整审计，不提前称有效或修改论文。
+
+## MuSiQue full完成后诊断
+
+1000/1000，失败/重复0，原序EM32.9/F1 43.9064，静态31.9/42.8085，迭代32.1/43.2043；同集合ER75.6/FCR49.7不变。相对原序F1-0.702pp CI[-2.601,1.235]；相对静态+0.396pp CI[-0.206,1.022]，Wilcoxon raw p=.1767/Holm两比较p=.3535；不显著、不称等效。48错→对/56对→错（vs原），7/5（vs静态）。decision passed只是未触发原阈值，selection仍hold、不晋升。
+前100 +2.988pp、后900 -1.112pp。521激活题相对原F1+2.102pp，479未激活题-3.752pp；247题没有合法事实，子组-5.347pp。程序无frontier仍走静态顺序是可确认行为：无依据也重排，静态损失抵消有效子组收益。325最终顺序异于内部静态，675仍相同；历史静态与内部首轮13题排序不同。
+合法1748/拒绝2733：实体grounding2148、quote487、per-passage cap96、长度2。问题参数未参与frontier优先级、多实体不是路径beam、宽泛属性可占frontier、固定静态起点不回溯；这些是设计限制，不用test gold修规则。
+Recall1/2/5提高，但Full@5 30.5→27.4；gold全链末位5.20→5.94/span3.63→4.65。full5丢失/新增子组均微增F1，不能把总体退化因果归于full5下降。完整链497题组贡献总体-0.694pp F1，是主要损失位置。
+实际1000抽取+333QA+4574rerank、0恢复/失败，667成功QA精确复用；3,912,979 LLM token，抽取3,182,821约81.3%。不把实验复用当线上低成本。
+报告`D02-r1/full-diagnosis/REPORT.md`及`INTERPRETATION.md`，逐题上下文/trace `changed-cases.json`，统计/机制`diagnostics.json`。源分析diagnose_full.py；本轮baseline c843e68，仅离线零调用，无运行参数修改。事后按无激活fallback拼接预测33.8/45.00只能生成待验假设，绝非新实测结果/主表。
+下一建议：开发集定义路径验证与abstain，无桥接保留原序，仅局部组织明确依赖的段落；不得直接测试集调权重。
