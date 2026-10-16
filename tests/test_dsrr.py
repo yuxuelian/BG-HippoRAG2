@@ -1,0 +1,33 @@
+import json,unittest
+from hipporag.dsrr import DSRR,Passage,RescueSettings
+
+def ans(value=None,ids=None,failure='evidence_missing'):
+    return {'answerable':value is not None,'answer':value,'evidence_ids':ids or [],'failure_type':'none' if value is not None else failure,'missing_relation':'' if value is not None else 'birthplace'}
+class Model:
+    def __init__(self,outputs):self.outputs=list(outputs);self.requests=[]
+    def __call__(self,m,s,b):
+        self.requests.append(json.loads(m[1]['content']))
+        return json.dumps(self.outputs.pop(0)),{'finish_reason':'stop','prompt_tokens':10,'completion_tokens':1,'total_tokens':11}
+class Tests(unittest.TestCase):
+    def test_resolved_question_used_by_qa_and_route(self):
+        model=Model([{'subquestions':['Find mentor','Where was that person born?']},ans('Arin',['a']),
+            {'consistent':True,'resolved_question':'Where was Arin born?','bindings':[{'history_index':0,'value':'Arin'}]},
+            ans(),{'action':'search','query_seed':'Arin birthplace','evidence_ids':[]},ans('Paris',['b']),ans('Paris',['b'])])
+        out=DSRR(model,lambda *a:[Passage('b','Arin born Paris')],lambda m:10).run('Original',[Passage('a','mentor Arin')])
+        self.assertEqual(out['answer'],'Paris');self.assertTrue(out['completed_sequential'])
+        for data in model.requests[3:6]:self.assertEqual(data['current_question'],'Where was Arin born?')
+    def test_unfounded_resolution_not_adopted(self):
+        model=Model([{'subquestions':['q1','q2']},ans('Arin',['a']),{'consistent':True,'resolved_question':'Other question','bindings':[{'history_index':0,'value':'Invented'}]},ans('B',['a']),ans('C',['a'])])
+        out=DSRR(model,lambda *a:[],lambda m:10).run('Original',[Passage('a','text')]);self.assertEqual(out['history'][1]['question'],'q2')
+    def test_recheck_once_no_search(self):
+        model=Model([{'subquestions':['q1']},ans(failure='calculation_needed'),{'action':'recheck','query_seed':'','evidence_ids':['a']},ans('2',['a']),ans('2',['a'])])
+        out=DSRR(model,lambda *a:self.fail('no search'),lambda m:10).run('Original',[Passage('a','1+1')]);self.assertTrue(out['completed_sequential']);self.assertEqual(out['rescue_rounds'],0)
+    def test_feedback_next_route(self):
+        model=Model([{'subquestions':['q1']},ans(),{'action':'search','query_seed':'seed one','evidence_ids':[]},ans(),
+            {'action':'search','query_seed':'seed two','evidence_ids':[]},ans('A',['b']),ans('A',['b'])])
+        out=DSRR(model,lambda *a:[Passage('b','Title\nText')],lambda m:10).run('Original',[Passage('a','Old')])
+        self.assertEqual(model.requests[4]['retrieval_feedback'][0]['new_ids'],['b']);self.assertEqual(out['rescue_rounds'],2)
+    def test_stop_uses_live_fallback(self):
+        model=Model([{'subquestions':['q1']},ans(),{'action':'stop','query_seed':'','evidence_ids':[]},ans('A',['a'])])
+        out=DSRR(model,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')]);self.assertTrue(out['fallback']);self.assertEqual(out['answer'],'A')
+if __name__=='__main__':unittest.main()
