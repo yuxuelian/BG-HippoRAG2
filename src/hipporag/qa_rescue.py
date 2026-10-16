@@ -169,7 +169,7 @@ class SequentialRescue:
             obj['answer'] = value.strip(); return obj
         failure = None
         try:
-            plan = ask('plan', 'Decompose the original multi-hop question into 2-4 executable short subquestions. JSON only, no factual answers or reasoning trace. '
+            plan = ask('plan', 'Decompose the original multi-hop question into 1-4 executable short subquestions. JSON only, no factual answers or reasoning trace. '
                        'Preserve every entity qualifier, date, work version, comparison direction and target answer type. Never invent an entity or factual answer. '
                        'Resolve dependencies by referencing the answer to a numbered earlier subquestion, not by guessing its value. '
                        'Interpret descriptive noun phrases compositionally as relations/constraints, not as literal names or nicknames unless explicitly marked as such. '
@@ -178,9 +178,9 @@ class SequentialRescue:
                        'Avoid tautological identity questions when an entity is already named. Do not add temporal qualifiers or reinterpret a broad relation as a narrower one without textual support in the question. '
                        'A later filter need not be the final answer: retain the requested entity rather than returning the date/condition value. '
                        'No context is provided: unknown facts are not a reason to omit decomposition. Do not repeat the original question; the runner answers it as the final step.',
-                       {'question': question}, object_schema({'subquestions': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 2, 'maxItems': 4}}), self.settings.plan_tokens)
+                       {'question': question}, object_schema({'subquestions': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1, 'maxItems': 4}}), self.settings.plan_tokens)
             qs = plan['subquestions']
-            if not isinstance(qs, list) or not 2 <= len(qs) <= 4 or any(not isinstance(q, str) or not q.strip() or len(q) > 500 for q in qs):
+            if not isinstance(qs, list) or not 1 <= len(qs) <= 4 or any(not isinstance(q, str) or not q.strip() or len(q) > 500 for q in qs):
                 raise ProtocolError('Invalid subquestion plan')
             qs = [q.strip() for q in qs]
             if len({q.casefold() for q in qs}) != len(qs) or question.strip().casefold() in {q.casefold() for q in qs}:

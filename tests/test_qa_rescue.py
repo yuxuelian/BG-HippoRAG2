@@ -68,6 +68,11 @@ class RescueTests(unittest.TestCase):
             def infer(self,m):return '{"indices":[0,0,999]}',{},False
         with self.assertRaises(ValueError):PassageReranker(Fake()).rerank('q',['a','b'],2,strict=True)
 
+    def test_single_subquestion_allowed(self):
+        model=FakeLLM([{'subquestions':['One lookup?']},answer('A',['a']),answer('A',['a'])])
+        out=SequentialRescue(model,lambda *a:self.fail('No retrieval expected'),lambda m:10).run('Original?',[Passage('a','t')])
+        self.assertTrue(out['completed_sequential']);self.assertEqual(len(out['history']),2)
+
     def test_success_no_seed(self):
         model=FakeLLM([{'subquestions':['q1','q2']},answer('x',['a']),answer('y',['a']),answer('z',['a'])])
         out=SequentialRescue(model,lambda *args: self.fail('retrieval'),lambda m:10).run('q',[Passage('a','t')])
