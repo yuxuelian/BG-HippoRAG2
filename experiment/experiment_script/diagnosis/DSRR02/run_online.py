@@ -31,7 +31,7 @@ def main():
     cfg.sef_enabled=True;cfg.sef_endpoint='http://127.0.0.1:12003';cfg.sef_checkpoint=str(CHECKPOINT)
     cfg.qa_tokenizer_url='http://127.0.0.1:12030/tokenize'
     priorroot=ROOT/'experiment/experiment_results/diagnosis/DP02'/a.dataset
-    if not (priorroot/'summary-100.json').exists():raise ValueError('Wait for complete old DP02 before new experiment')
+    if not (priorroot/f'summary-{a.limit}.json').exists():raise ValueError('Prior complete same-size DP02 stage unavailable')
     priorcp=load(priorroot/'contract.json')
     if priorcp['index_fingerprint']!=index_fingerprint(paths):raise ValueError('Old snapshot index mismatch')
     cp={'candidate':'DSRR02','dataset':a.dataset,'index_fingerprint':index_fingerprint(paths),'runtime_sha256':sha(paths['queries']),
