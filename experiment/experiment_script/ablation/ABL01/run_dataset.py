@@ -11,6 +11,7 @@ from datetime import datetime,timezone
 import fcntl,httpx,yaml
 from runner_support import resolve_paths,index_fingerprint,parse_sealed_index_config,load_runtime_items
 from hipporag import HippoRAG
+from hipporag.utils.config_utils import BaseConfig
 from hipporag.qa_rescue import Passage,merge_passages,select_initial,ProtocolError
 from hipporag.dsrr import DSRR,RescueSettings,object_schema
 from hipporag.qa_rescue_adapter import HippoRescueAdapter
