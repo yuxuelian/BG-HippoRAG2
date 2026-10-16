@@ -38,10 +38,11 @@ class PassageReranker:
     def _fallback(self, passages: Sequence[str], top_k: int) -> List[int]:
         return list(range(min(top_k, len(passages))))
 
-    def rerank(self, question: str, passages: Sequence[str], top_k: int) -> List[int]:
+    def rerank(self, question: str, passages: Sequence[str], top_k: int, *, strict: bool = False) -> List[int]:
         if not passages or top_k <= 0:
             return []
         if self.client is None:
+            if strict: raise ValueError('Strict Dense retrieval requires a reranker service')
             return self._fallback(passages, top_k)
         self.last_usage = {"calls": 1, "cache_hits": 0, "metadata": {}}
         try:
@@ -67,11 +68,15 @@ class PassageReranker:
                 raw = [item.get("index") for item in payload.get("results", [])]
             indices = []
             for index in raw:
-                if isinstance(index, int) and 0 <= index < len(passages) and index not in indices:
+                if type(index) is int and 0 <= index < len(passages) and index not in indices:
                     indices.append(index)
                 if len(indices) == top_k:
                     break
+            if strict and (len(indices) != min(top_k, len(passages)) or len(raw) != len(set(raw))
+                           or any(type(i) is not int or not 0 <= i < len(passages) for i in raw)):
+                raise ValueError('Incomplete or invalid Dense rerank result')
             return indices or self._fallback(passages, top_k)
         except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError, httpx.HTTPError) as exc:
             self.last_usage["metadata"] = {"endpoint": self.base_url, "model": self.model_name, "error": repr(exc)}
+            if strict: raise
             return self._fallback(passages, top_k)

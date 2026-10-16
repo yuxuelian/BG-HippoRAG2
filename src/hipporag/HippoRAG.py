@@ -950,6 +950,13 @@ class HippoRAG:
         # Performing QA
         queries_solutions, all_response_message, all_metadata = self.qa(queries)
 
+        if gold_docs is not None and getattr(self.global_config, 'sequential_rescue_enabled', False):
+            evaluator = RetrievalRecall(global_config=self.global_config)
+            final_metrics, _ = evaluator.calculate_metric_scores(
+                gold_docs=gold_docs, retrieved_docs=[r.docs for r in queries_solutions],
+                k_list=[1, 2, 5, 10, 20, 30, 50])
+            overall_retrieval_result = {'initial': overall_retrieval_result, 'final': final_metrics}
+
         # Evaluating QA
         if gold_answers is not None:
             overall_qa_em_result, example_qa_em_results = qa_em_evaluator.calculate_metric_scores(
@@ -1126,6 +1133,14 @@ class HippoRAG:
 
     def _get_qa_passages(self, query_solution: QuerySolution) -> List[str]:
         """Return deduplicated graph-top-k + reranked dense-top-k context."""
+        if getattr(self.global_config, 'sef_enabled', False):
+            from .qa_rescue_adapter import HippoRescueAdapter
+            adapter = HippoRescueAdapter(self)
+            try:
+                passages, _ = adapter.initial(query_solution.question, query_solution)
+                return [p.text for p in passages]
+            finally:
+                adapter.close()
         final_passages = list(query_solution.docs[:self.global_config.qa_top_k])
         if self.global_config.qa_dense_top_k == 0:
             return final_passages
@@ -1168,6 +1183,29 @@ class HippoRAG:
         ensure_list_input(queries, "queries")
         if not queries:
             return [], [], []
+        if getattr(self.global_config, 'sequential_rescue_enabled', False):
+            from .qa_rescue_adapter import HippoRescueAdapter
+            from concurrent.futures import ThreadPoolExecutor
+            solutions, responses, metadata = [], [], []
+            def process(solution):
+                adapter = HippoRescueAdapter(self)
+                try:
+                    result = adapter.run_persisted(solution)
+                finally:
+                    adapter.close()
+                solution.answer = result['answer']
+                solution.docs = [p.text for p in result['context']]
+                # Original retrieval scores do not apply to the accumulated pool.
+                solution.doc_scores = None
+                solution.doc_metadata = [{'passage_id': p.id, 'sources': p.sources} for p in result['context']]
+                solution.qa_trace = {k: v for k, v in result.items() if k != 'context'}
+                return solution, json.dumps(solution.qa_trace, ensure_ascii=False), {'qa_rescue': solution.qa_trace}
+            workers = self.global_config.qa_workers
+            with ThreadPoolExecutor(max_workers=workers) as executor:
+                for offset in range(0, len(queries), workers):
+                    for solution, response, meta in executor.map(process, queries[offset:offset + workers]):
+                        solutions.append(solution); responses.append(response); metadata.append(meta)
+            return solutions, responses, metadata
         #Running inference for QA
         all_qa_messages = []
 

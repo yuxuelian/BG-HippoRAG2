@@ -75,15 +75,39 @@ def parse_args():
     parser.add_argument("--force_index_from_scratch", default="false", help="Rebuild graph state while reusing compatible stored embeddings/OpenIE")
     parser.add_argument("--force_openie_from_scratch", default="false", help="Regenerate OpenIE only in a fresh/empty index directory")
     parser.add_argument("--openie_mode", choices=["online", "offline", "Transformers-offline"], default="online", help="OpenIE execution mode")
-    parser.add_argument("--qa_top_k", type=int, default=5, help="Number of final graph/dense-ranked passages for QA")
+    parser.add_argument("--qa_top_k", type=int, default=15, help="Number of final graph/dense-ranked passages for QA")
     parser.add_argument("--qa_dense_top_k", type=int, default=5, help="Number of reranked dense passages to merge into QA context")
-    parser.add_argument("--qa_dense_candidate_top_k", type=int, default=20, help="Number of dense candidates sent to the passage reranker")
+    parser.add_argument("--qa_dense_candidate_top_k", type=int, default=30, help="Number of dense candidates sent to the passage reranker")
+    parser.add_argument('--sequential_rescue', action='store_true', help='Enable sequential QA and bounded failed-step retrieval rescue (HippoRAG only)')
+    parser.add_argument('--sef', action='store_true', help='Filter only Native tail; all Dense passages bypass SEF')
+    parser.add_argument('--sef_endpoint')
+    parser.add_argument('--sef_checkpoint')
+    parser.add_argument('--sef_threshold', type=float, default=.009)
+    parser.add_argument('--native_keep_top_k', type=int, default=5)
+    parser.add_argument('--dense_keep_top_k', type=int, default=5, help='Compatibility quota; entire Dense branch is always retained')
+    parser.add_argument('--rescue_rounds_per_step', type=int, default=3)
+    parser.add_argument('--rescue_rounds_per_question', type=int)
+    parser.add_argument('--rescue_native_top_k', type=int, default=5)
+    parser.add_argument('--rescue_dense_top_k', type=int, default=5)
+    parser.add_argument('--rescue_max_calls', type=int, default=40)
+    parser.add_argument('--qa_workers', type=int, default=5)
+    parser.add_argument('--qa_trace_dir', help='Atomic per-query success/trace directory; use a new path for a new contract')
+    parser.add_argument('--read_only_index', action='store_true', help='Use an existing compatible sealed index without indexing corpus')
+    parser.add_argument('--qa_tokenizer_url', help='QA server exact /tokenize endpoint; required for sequential rescue')
+    parser.add_argument('--qa_input_token_limit', type=int, default=8000)
+    parser.add_argument('--qa_context_window', type=int, default=12288)
+    parser.add_argument('--reranker_base_url')
+    parser.add_argument('--reranker_model_name')
     parser.add_argument("--save_dir", default="outputs", help="Output directory prefix; custom values retain the legacy _<dataset> suffix")
     return parser.parse_args()
 
 
 def main():
     args = parse_args()
+    if args.rag_type != 'hipporag' and (args.sequential_rescue or args.sef):
+        raise ValueError('SEF/rescue pipeline is supported by HippoRAG, not StandardRAG')
+    if args.sequential_rescue and not args.qa_tokenizer_url:
+        raise ValueError('--qa_tokenizer_url is required for exact full-message budget checks')
     if Path(args.dataset).name != args.dataset:
         raise ValueError("dataset must be a name, not a path")
     save_dir = str(PROJECT_ROOT / "outputs" / args.dataset) if args.save_dir == "outputs" else f"{args.save_dir}_{args.dataset}"
@@ -123,13 +147,27 @@ def main():
         qa_top_k=args.qa_top_k,
         qa_dense_top_k=args.qa_dense_top_k,
         qa_dense_candidate_top_k=args.qa_dense_candidate_top_k,
+        sequential_rescue_enabled=args.sequential_rescue, qa_workers=args.qa_workers,
+        qa_trace_dir=args.qa_trace_dir,
+        read_only_index=args.read_only_index,
+        sef_enabled=args.sef, sef_endpoint=args.sef_endpoint, sef_checkpoint=args.sef_checkpoint,
+        sef_threshold=args.sef_threshold, native_keep_top_k=args.native_keep_top_k,
+        dense_keep_top_k=args.dense_keep_top_k,
+        rescue_rounds_per_step=args.rescue_rounds_per_step,
+        rescue_rounds_per_question=args.rescue_rounds_per_question,
+        rescue_native_top_k=args.rescue_native_top_k, rescue_dense_top_k=args.rescue_dense_top_k,
+        rescue_max_calls=args.rescue_max_calls,
+        qa_tokenizer_url=args.qa_tokenizer_url, qa_input_token_limit=args.qa_input_token_limit,
+        qa_context_window=args.qa_context_window,
+        reranker_base_url=args.reranker_base_url, reranker_model_name=args.reranker_model_name,
         embedding_batch_size=args.embedding_batch_size,
         openie_mode=args.openie_mode,
     )
     logging.basicConfig(level=logging.INFO)
     rag_class = HippoRAG if args.rag_type == "hipporag" else StandardRAG
     with rag_class(global_config=config) as rag:
-        rag.index(docs)
+        if not args.read_only_index:
+            rag.index(docs)
         rag.rag_qa(queries=queries, gold_docs=gold_docs, gold_answers=gold_answers)
 
 

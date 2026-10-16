@@ -60,7 +60,7 @@ class QuerySolution:
     thoughts: Optional[List[str]] = None
     doc_metadata: Optional[List[Dict[str, Any]]] = None
     graph_seeds: Optional[List[Tuple]] = None
-
+    qa_trace: Optional[Dict[str, Any]] = None
 
     def to_dict(self):
         result = {
@@ -73,6 +73,9 @@ class QuerySolution:
             "doc_metadata": self.doc_metadata[:5] if self.doc_metadata is not None else None,
             "graph_seeds": self.graph_seeds,
         }
+        if self.qa_trace is not None:
+            result['qa_trace'] = self.qa_trace
+            result['final_passage_ids'] = [m.get('passage_id') for m in (self.doc_metadata or [])]
         if self.thoughts is not None:
             result["thoughts"] = self.thoughts
         return result
