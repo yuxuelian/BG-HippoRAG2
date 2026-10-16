@@ -14,12 +14,18 @@ def main():
     if not all((old/d/'summary-100.json').exists() for d in ('hotpotqa','two_wiki','musique')):
         print('STOP: prior queue incomplete; no new calls',flush=True);return 1
     print('Prior DP02 complete; initial evidence and cached plans reusable',flush=True)
+    collector=OWNER/'analysis/collect_previous.py'
+    if collector.exists():
+        if subprocess.run([sys.executable,str(collector)]).returncode:return 1
     for ds in ('hotpotqa','two_wiki','musique'):
         for n in (1,10,100):
             log=OWNER/'logs'/f'{ds}-{n}.log'
             with log.open('a') as f:code=subprocess.run([sys.executable,str(OWNER/'scripts/run_online.py'),'--dataset',ds,'--limit',str(n),'--workers','5'],stdout=f,stderr=subprocess.STDOUT).returncode
             if code:print('STOP protocol',ds,n,log,flush=True);return code
             s=json.loads((OWNER/ds/f'summary-{n}.json').read_text());print(ds,n,s['decision'],{k:(a['em'],a['f1']) for k,a in s['arms'].items()},flush=True)
+            analyzer=OWNER/'analysis/audit_components.py'
+            if analyzer.exists():
+                if subprocess.run([sys.executable,str(analyzer)]).returncode:return 1
             if n>=10 and s['decision']!='passed':print('HOLD',ds,'no100, inspect trace',flush=True);break
     print('DSRR component gates complete; no full approval',flush=True);return 0
 if __name__=='__main__':sys.exit(main())
