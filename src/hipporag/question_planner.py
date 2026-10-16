@@ -27,6 +27,16 @@ class QuestionPlanner:
         import json
         data = json.loads(messages[-1]['content'])
         if set(data) != {'question'}:raise ProtocolError('Planner must only receive original question, not context/history/gold')
+        return self.structured(messages, schema, budget, 'decompose')
+
+    def structured(self, messages, schema, budget, purpose):
+        """Question/plan-only semantic review; never accepts evidence or Gold."""
+        import json
+        allowed = {'decompose': {'question'}, 'review': {'question','plan'},
+                   'repair': {'question','plan','review'}}
+        data = json.loads(messages[-1]['content'])
+        if purpose not in allowed or set(data) != allowed[purpose]:
+            raise ProtocolError('Invalid planner review boundary')
         response_format = {'type':'json_object'} if self.json_mode=='json_object' else {
             'type':'json_schema','json_schema':{'name':'question_decomposition','strict':True,'schema':schema}}
         transport_messages = [dict(m) for m in messages]
@@ -42,7 +52,8 @@ class QuestionPlanner:
         meta={k:usage.get(k) for k in ('prompt_tokens','completion_tokens','total_tokens')}
         meta.update({'finish_reason':choice.get('finish_reason'),'model':obj.get('model',self.model),
                      'requested_model':self.model,'endpoint':self.base_url,'response_id':obj.get('id'),
-                     'input_token_counter':'provider_usage; no local planner tokenizer configured'})
+                     'input_token_counter':'provider_usage; no local planner tokenizer configured',
+                     'purpose':purpose,'effective_thinking':False})
         return text,meta
 
     def close(self):self.client.close()
