@@ -5,6 +5,8 @@ rollback1d17f12；旧D03/D03-r1不覆盖，quality champion不变。
 接受后按槽位支持段落首次出现顺序，仅交换这些段落原位置；非路径位置不动。无接受或无需交换时精确复用原QA。不向最终QA注入slot value/解释，不改段落集合/原文/提示。
 资源：Qwen3.5-9B-AWQ-4bit loopback9999；plan max1000+最多4 bind各max700+verify max600+QA max2000+最多一次受限恢复；每题上限8调用，三集100上限2400，本地无外部API/网络重试，零reranker/SEF/模型权重加载。workers5，单数据集进程串行，只读parquet hash/content。
 canonical1→10→100；10题F1<-2pp/EM<-5pp hold；零交换hold_no_intervention；通过自动100，full需新授权。test已经暴露，只作探索验证，不包装新泛化结果。
-- [in_progress] 实现、独立虚构fixture测试、源码冻结
-- [pending] canonical1/10与逐题协议/机制审计
-- [pending] 通过条件100，报告hold/reject及资源
+- [complete] 实现、7项独立虚构fixture测试、源码冻结7dc69ee
+- [complete] canonical三集1/10，30题全plan_abstain，后续未运行
+- [complete] 判定compiler误把无证据当不可解，保留D04；独立新D04-r1修复，见其PLAN/REPORT
+
+旧D04零绑定/核验/QA，不能称机制通过；未扩大100。
