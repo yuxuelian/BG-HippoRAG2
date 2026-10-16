@@ -234,11 +234,15 @@ class DSRR:
                             'search: one concise self-contained entity+missing relation query, preserving sourced identity/years. Change the search target/strategy when earlier query failed; do not merely repeat or invent facts. '
                             'recheck: facts may already suffice or calculation is needed; cite existing evidence IDs, no new search. Only once per subquestion. '
                             'stop: no grounded new direction, contradictory premise, or irresolvable ambiguity. query_seed="" for recheck/stop. '
+                            'query_seed must be ONE short sentence under 30 words and must NOT contain passage IDs, evidence IDs or file-like text. '
+                            'evidence_ids must contain at most 5 IDs and only for recheck; use [] for search/stop. Output very short JSON only. '
                             'Do not force a new query to use remaining rounds. Evidence references must belong to current context.',
                             {**context_data(current),'previous_seeds':attempted,'last_failure':result,'retrieval_feedback':feedback,'recheck_already_used':rechecked},
                             object_schema({'action':{'type':'string','enum':['search','recheck','stop']},'query_seed':{'type':'string'},
-                                'evidence_ids':{'type':'array','items':{'type':'string','enum':[p.id for p in context]}}}), 500)
-                        if route['action'] not in ('search','recheck','stop') or not isinstance(route['evidence_ids'],list) or not set(route['evidence_ids'])<={p.id for p in context}:raise ProtocolError('Invalid route')
+                                'evidence_ids':{'type':'array','items':{'type':'string','enum':[p.id for p in context]},'maxItems':5}}), 1000)
+                        if route['action'] not in ('search','recheck','stop') or not isinstance(route['evidence_ids'],list) or len(route['evidence_ids'])>5 or not set(route['evidence_ids'])<={p.id for p in context}:raise ProtocolError('Invalid route')
+                        if route['action'] in ('recheck','stop') and route['query_seed'].strip():raise ProtocolError('query_seed must be empty for recheck/stop')
+                        if route['action']=='search' and ('chunk-' in route['query_seed'].lower() or len(route['query_seed'].split())>30):raise ProtocolError('Invalid search query_seed format')
                         event('route',step=step,decision=route,last_failure=result)
                         if route['action']=='stop':failure='route_stop';break
                         if route['action']=='recheck':
