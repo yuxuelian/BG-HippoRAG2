@@ -49,13 +49,17 @@ class QuestionPlanner:
         r=self.client.post(self.base_url+'/chat/completions',json=body)
         r.raise_for_status();obj=r.json()
         if len(obj.get('choices',[]))!=1:raise ProtocolError('Planner returned unexpected choices')
-        choice=obj['choices'][0];text=choice['message'].get('content');usage=obj.get('usage',{})
-        if not isinstance(text,str) or not text.strip():raise ProtocolError('Planner returned no structured content')
+        choice=obj['choices'][0];message=choice['message'];text=message.get('content');usage=obj.get('usage',{})
+        reasoning=message.get('reasoning_content')
+        if not isinstance(text,str) or not text.strip():
+            detail=f"finish_reason={choice.get('finish_reason')} reasoning_chars={len(reasoning or '')}"
+            raise ProtocolError(f'Planner returned no structured content ({detail}); do not treat reasoning as output')
         meta={k:usage.get(k) for k in ('prompt_tokens','completion_tokens','total_tokens')}
         meta.update({'finish_reason':choice.get('finish_reason'),'model':obj.get('model',self.model),
                      'requested_model':self.model,'endpoint':self.base_url,'response_id':obj.get('id'),
                      'input_token_counter':'provider_usage; no local planner tokenizer configured',
-                     'purpose':purpose,'effective_thinking':self.extra_body['enable_thinking']})
+                     'purpose':purpose,'effective_thinking':self.extra_body['enable_thinking'],
+                     'reasoning_content':reasoning,'reasoning_tokens':(usage.get('completion_tokens_details') or {}).get('reasoning_tokens')})
         return text,meta
 
     def close(self):self.client.close()

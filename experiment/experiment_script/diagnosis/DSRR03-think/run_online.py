@@ -140,7 +140,7 @@ def main():
                     return passages
                 events=[]
                 def emit(e):events.append(e);atomic(folder/'traces/dsrr'/f'{qid}.json',{'fingerprint':fp,'events':events})
-                result=DSRR(llm,retrieve,adapter.token_count,RescueSettings(),emit,planner=rp).run(query,initial)
+                result=DSRR(llm,retrieve,adapter.token_count,RescueSettings(plan_tokens=8000,answer_tokens=1200,seed_tokens=1200),emit,planner=rp).run(query,initial)
                 schema=object_schema({'answerable':{'type':'boolean'},'answer':{'anyOf':[{'type':'string'},{'type':'null'}]},'evidence_ids':{'type':'array','items':{'type':'string','enum':[q.id for q in initial]}}})
                 data={'original_question':query,'current_question':query,'completed_qa':[],'context_all':[{'passage_id':q.id,'text':q.text} for q in initial]}
                 system='Answer the question from supplied context. Return JSON only, no reasoning. answer is ONLY the minimal name, place, date, numeral or Yes/No, at most 40 words. Cite supporting passage IDs. If insufficient evidence, answerable=false, answer=null, evidence_ids=[].'
