@@ -27,6 +27,14 @@ class Tests(unittest.TestCase):
             {'action':'search','query_seed':'seed two','evidence_ids':[]},ans('A',['b']),ans('A',['b'])])
         out=DSRR(model,lambda *a:[Passage('b','Title\nText')],lambda m:10).run('Original',[Passage('a','Old')])
         self.assertEqual(model.requests[4]['retrieval_feedback'][0]['new_ids'],['b']);self.assertEqual(out['rescue_rounds'],2)
+    def test_contradictory_abstention_discards_text(self):
+        bad={'answerable':False,'answer':'no','evidence_ids':['a'],'failure_type':'conflicting_evidence','missing_relation':'identity'}
+        model=Model([{'subquestions':['q1']},bad,{'action':'stop','query_seed':'','evidence_ids':[]},ans('A',['a'])])
+        out=DSRR(model,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')])
+        self.assertTrue(out['fallback']);self.assertEqual(out['history'],[]);self.assertEqual(out['answer'],'A')
+        self.assertTrue(any(e['kind']=='contradictory_abstention' and e['discarded_answer']=='no' for e in out['events']))
+        self.assertTrue(any(e['kind']=='response' and '"no"' in e['raw'] for e in out['events']))
+
     def test_stop_uses_live_fallback(self):
         model=Model([{'subquestions':['q1']},ans(),{'action':'stop','query_seed':'','evidence_ids':[]},ans('A',['a'])])
         out=DSRR(model,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')]);self.assertTrue(out['fallback']);self.assertEqual(out['answer'],'A')

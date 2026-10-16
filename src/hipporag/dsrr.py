@@ -165,7 +165,13 @@ class DSRR:
             if obj['answerable'] and obj['failure_type']!='none':raise ProtocolError('Success cannot have failure type')
             if not obj['answerable']:
                 ids = obj['evidence_ids']
-                if obj['answer'] is not None: raise ProtocolError('Malformed abstention answer')
+                if obj['answer'] is not None:
+                    # answerable=false is authoritative. Preserve the raw response
+                    # in response events; never turn stray answer text into success.
+                    event('contradictory_abstention', component=component,
+                          discarded_answer=obj['answer'], evidence_ids=ids,
+                          failure_type=obj['failure_type'])
+                    obj['answer'] = None
                 if any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids) or not set(ids) <= {p.id for p in context}:
                     raise ProtocolError('Invalid abstention passage IDs')
                 # Valid citations may explain insufficiency; never treated as a successful answer.
