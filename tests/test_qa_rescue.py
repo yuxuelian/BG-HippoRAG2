@@ -87,6 +87,11 @@ class RescueTests(unittest.TestCase):
         seen=[];out=SequentialRescue(model,lambda s,r:seen.append(s) or [],lambda m:10).run('q',[Passage('a','t')])
         self.assertEqual(len(seen),1);self.assertEqual(out['failure_reason'],'duplicate_seed');self.assertEqual(out['answer'],'Unknown')
 
+    def test_abstention_can_cite_insufficient_context(self):
+        model=FakeLLM([{'subquestions':['q1','q2']},{'answerable':False,'answer':None,'evidence_ids':['a']},answer('fallback',['a'])])
+        out=SequentialRescue(model,lambda *a:[],lambda m:10,RescueSettings(rounds_per_step=0)).run('q',[Passage('a','t')])
+        self.assertTrue(out['fallback']);self.assertEqual(out['history'],[])
+
     def test_invalid_citation_is_protocol_not_rescue(self):
         model=FakeLLM([{'subquestions':['q1','q2']},answer('x',['bad'])])
         with self.assertRaises(ProtocolError):SequentialRescue(model,lambda *a:self.fail('no rescue'),lambda m:10).run('q',[Passage('a','t')])

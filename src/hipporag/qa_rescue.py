@@ -147,7 +147,11 @@ class SequentialRescue:
             obj = ask(component, answer_system, context_data(current), schema, self.settings.answer_tokens)
             if type(obj['answerable']) is not bool or not isinstance(obj['evidence_ids'], list): raise ProtocolError('Invalid answer schema')
             if not obj['answerable']:
-                if obj['answer'] is not None or obj['evidence_ids']: raise ProtocolError('Malformed abstention')
+                ids = obj['evidence_ids']
+                if obj['answer'] is not None: raise ProtocolError('Malformed abstention answer')
+                if any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids) or not set(ids) <= {p.id for p in context}:
+                    raise ProtocolError('Invalid abstention passage IDs')
+                # Valid citations may explain insufficiency; never treated as a successful answer.
                 return obj
             value = obj['answer']; ids = obj['evidence_ids']
             if not isinstance(value, str) or not value.strip() or len(value) > 512 or len(value.split()) > 40 or '\n' in value or '<think' in value.lower():
