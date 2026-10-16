@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 from .qa_rescue import Passage, ProtocolError, RescueSettings, SequentialRescue, merge_passages, select_initial
 from .utils.misc_utils import compute_mdhash_id
-from .thinking_config import permitted_generation_body
+from .thinking_config import component_generation_body
 
 
 class HippoRescueAdapter:
@@ -68,7 +68,7 @@ class HippoRescueAdapter:
         cfg = self.config
         if not cfg.qa_tokenizer_url: raise ValueError('Exact QA tokenizer URL is required; no character-count approximation')
         r = self.http.post(cfg.qa_tokenizer_url, json={'model': cfg.llm_name, 'messages': messages,
-            'add_generation_prompt': True, 'chat_template_kwargs': permitted_generation_body(
+            'add_generation_prompt': True, 'chat_template_kwargs': component_generation_body(
                 self.config.llm_extra_body, 'QA tokenizer')['chat_template_kwargs']})
         r.raise_for_status(); count = r.json().get('count')
         if type(count) is not int: raise ProtocolError('Tokenizer endpoint must return count')
@@ -76,7 +76,7 @@ class HippoRescueAdapter:
 
     def llm(self, messages, schema, budget):
         result = self.rag.qa_llm.infer(messages, temperature=0, max_tokens=budget,
-            extra_body=permitted_generation_body(self.config.llm_extra_body, 'QA'),
+            extra_body=component_generation_body(self.config.llm_extra_body, 'QA'),
             response_format={'type': 'json_schema', 'json_schema': {'name': 'qa_rescue', 'strict': True, 'schema': schema}})
         if not isinstance(result, (tuple, list)) or len(result) < 2: raise ProtocolError('Invalid LLM adapter response')
         return result[0], {**result[1], 'cache_hit': result[2] if len(result) > 2 else False}

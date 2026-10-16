@@ -7,12 +7,12 @@ import os
 from urllib.parse import urlsplit
 import httpx
 from .qa_rescue import ProtocolError
-from .thinking_config import permitted_generation_body
+from .thinking_config import component_generation_body
 
 
 class QuestionPlanner:
     def __init__(self, model, base_url, api_key_env=None, json_mode='json_object', timeout=120, extra_body=None):
-        self.extra_body = permitted_generation_body(extra_body, 'planner')
+        self.extra_body = component_generation_body(extra_body, 'planner')
         parsed = urlsplit(base_url)
         if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password or parsed.query:
             raise ValueError('Invalid planner base URL; credentials must not be in URL')

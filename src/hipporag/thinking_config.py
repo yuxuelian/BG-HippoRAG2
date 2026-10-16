@@ -1,4 +1,9 @@
-"""Explicit configuration normalization and project reasoning policy guard."""
+"""Explicit configuration normalization for per-component reasoning settings.
+
+Thinking is configuration-controlled: each component reads its own setting and
+that setting is sent as-is. This module never overrides an explicit value; it only
+normalizes the two request forms to agree and rejects contradictory input.
+"""
 from copy import deepcopy
 
 
@@ -22,8 +27,9 @@ def effective_thinking(extra_body=None):
     return body
 
 
-def permitted_generation_body(extra_body=None, component='model'):
+def component_generation_body(extra_body=None, component='model'):
+    """Return the setting to send. Never forces an explicit true to false."""
     body = effective_thinking(extra_body)
-    if body['enable_thinking']:
-        raise ValueError(f'{component}: configured thinking=true is prohibited by project runtime policy; configuration was not silently overridden')
+    if not isinstance(component, str) or not component:
+        raise ValueError('component must be a non-empty string')
     return body

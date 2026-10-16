@@ -464,11 +464,11 @@ class BaseConfig:
                 raise ValueError(f'{name} must be a nonnegative integer')
         if not 0 <= self.sef_threshold <= 1:
             raise ValueError('sef_threshold must be in [0,1]')
-        from ..thinking_config import permitted_generation_body
+        from ..thinking_config import component_generation_body
         if self.planner_model_name:
-            permitted_generation_body(self.planner_extra_body, 'planner')
+            component_generation_body(self.planner_extra_body, 'planner')
         if self.sequential_rescue_enabled:
-            permitted_generation_body(self.llm_extra_body, 'QA')
+            component_generation_body(self.llm_extra_body, 'QA')
         if bool(self.planner_model_name) != bool(self.planner_base_url):
             raise ValueError('Planner model and base URL must be configured together')
         if self.planner_timeout <= 0:
