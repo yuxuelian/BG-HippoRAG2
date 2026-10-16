@@ -230,6 +230,7 @@ class BaseConfig:
     planner_model_name: Optional[str] = None
     planner_base_url: Optional[str] = None
     planner_api_key_env: Optional[str] = None
+    planner_timeout: float = 120
     planner_json_mode: str = 'json_object'  # provider-supported json_object or json_schema
     qa_workers: int = 5
     qa_trace_dir: Optional[str] = None
@@ -464,6 +465,8 @@ class BaseConfig:
             raise ValueError('sef_threshold must be in [0,1]')
         if bool(self.planner_model_name) != bool(self.planner_base_url):
             raise ValueError('Planner model and base URL must be configured together')
+        if self.planner_timeout <= 0:
+            raise ValueError('planner_timeout must be positive')
         if self.planner_json_mode not in ('json_object', 'json_schema'):
             raise ValueError('planner_json_mode must be json_object or json_schema')
         if type(self.qa_workers) is not int or self.qa_workers < 1:

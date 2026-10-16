@@ -89,7 +89,7 @@ class HippoRescueAdapter:
         if cfg.planner_model_name:
             from .question_planner import QuestionPlanner
             self.planner_client = QuestionPlanner(cfg.planner_model_name, cfg.planner_base_url,
-                                                  cfg.planner_api_key_env, cfg.planner_json_mode)
+                                                  cfg.planner_api_key_env, cfg.planner_json_mode, cfg.planner_timeout)
         initial, selection = self.initial(solution.question, solution)
         settings = RescueSettings(rounds_per_step=cfg.rescue_rounds_per_step,
             rounds_per_question=cfg.rescue_rounds_per_question, max_calls=cfg.rescue_max_calls,

@@ -10,16 +10,17 @@ from .qa_rescue import ProtocolError
 
 
 class QuestionPlanner:
-    def __init__(self, model, base_url, api_key_env=None, json_mode='json_object'):
+    def __init__(self, model, base_url, api_key_env=None, json_mode='json_object', timeout=120):
         parsed = urlsplit(base_url)
         if parsed.scheme not in ('http','https') or not parsed.hostname or parsed.username or parsed.password or parsed.query:
             raise ValueError('Invalid planner base URL; credentials must not be in URL')
         if json_mode not in ('json_object','json_schema'):raise ValueError('Unsupported planner JSON mode')
+        if type(timeout) not in (int, float) or timeout <= 0:raise ValueError('Invalid planner timeout')
         self.model = model; self.base_url = base_url.rstrip('/'); self.json_mode = json_mode
         key = os.environ.get(api_key_env) if api_key_env else None
         if api_key_env and not key:raise ValueError(f'Planner credential environment variable not set: {api_key_env}')
         headers = {'Authorization': f'Bearer {key}'} if key else {}
-        self.client = httpx.Client(timeout=120, follow_redirects=False, headers=headers)
+        self.client = httpx.Client(timeout=timeout, follow_redirects=False, headers=headers)
 
     def __call__(self, messages, schema, budget):
         # Engine passes ONLY question at plan stage; enforce boundary at transport too.
