@@ -196,7 +196,7 @@ def main():
     for arm in ('off','dsrr'):
         em=QAExactMatch().calculate_metric_scores([answers[i] for i in ok_ids],[r['arms'][arm]['answer'] for r in rows])[1];f1=QAF1Score().calculate_metric_scores([answers[i] for i in ok_ids],[r['arms'][arm]['answer'] for r in rows])[1];per=[]
         for i,r,e,f in zip(ok_ids,rows,em,f1):
-            g=gold[i['id']];keys=[q['id'] for q in r['arms'][arm]['context']];initial={q['id'] for q in r['initial_context']}
+            g=gold[i];keys=[q['id'] for q in r['arms'][arm]['context']];initial={q['id'] for q in r['initial_context']}
             m={'id':i,'em':e['ExactMatch'],'f1':f['F1'],'er':len(g&set(keys))/len(g),'fcr':int(g<=set(keys)),'initial_er':len(g&initial)/len(g),'initial_fcr':int(g<=initial)}
             for n in (1,2,5):m[f'recall_at_{n}']=len(g&set(keys[:n]))/len(g)
             per.append(m)
