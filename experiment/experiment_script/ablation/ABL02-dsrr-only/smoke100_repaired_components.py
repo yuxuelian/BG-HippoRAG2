@@ -44,7 +44,7 @@ def gold_evidence(dataset):
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa','musique','two_wiki'),required=True);ap.add_argument('--limit',type=int,choices=(1,10,100),required=True);ap.add_argument('--workers',type=int,default=5);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
  if a.workers!=5: raise ValueError('registered topology requires --workers=5')
- out=OWNER/f'repaired-components-direct-first-{a.dataset}-smoke{a.limit}-v1'
+ out=OWNER/f'repaired-components-direct-first-{a.dataset}-smoke{a.limit}-v2'
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
  if model['chat_model']!='Qwen3.5-9B-AWQ-4bit' or not model['api_base'].startswith('http://127.0.0.1:') or body['enable_thinking']:raise ValueError('expected non-thinking loopback Qwen')
  paths=resolve_paths(a.dataset);rows=load_runtime_items(paths['queries'],a.limit);plans=OWNER/f'decomposed-questions/items/{a.dataset}'
@@ -115,9 +115,10 @@ def main():
         native,dense=adapter.branches(seed,10,0,round_number);extra=merge_passages(native,dense);atomic(p,{'seed':seed,'round':round_number,'passages':[vars(v) for v in extra]});return extra
        result=SequentialRescue(llm,retrieve,count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_first=True).run(info['question'],passages,decomposed_questions=info['plan']);answer=result['answer'];final=result['context']
       else:
-       data={'original_question':info['question'],'current_question':info['question'],'completed_qa':[],'context_all':[{'passage_id':p.id,'text':p.text} for p in passages]};raw,_=llm([{'role':'system','content':'Answer the question using supplied context. '+ANSWER_INSTRUCTION},{'role':'user','content':json.dumps(data,ensure_ascii=False)}],None,settings.answer_tokens);parsed=parse_answer(raw)
-       if not set(parsed['evidence_ids'])<={p.id for p in passages}:raise ValueError('direct citation outside context')
-       answer=parsed['answer'] if parsed['answerable'] else 'Unknown';final=passages;result={'answer':answer,'context':passages,'calls':calls,'events':[],'history':[],'fallback':False,'rescue_rounds':0,'completed_sequential':False}
+       # The DSRR-off control uses the exact same direct-first request contract;
+       # the only difference is that an explicit abstention does not enter the chain.
+       result=SequentialRescue(llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],passages,decomposed_questions=info['plan'])
+       answer=result['answer'];final=passages
       atomic(target,{'status':'success','fingerprint':fp,'query_id':qid,'question':info['question'],'arm':arm,'answer':answer,'initial_context_ids':[p.id for p in passages],'context_ids':[p.id for p in final],'initial_context_characters':sum(len(p.text) for p in passages),'calls':calls,'events':events,'result':{**result,'context':[vars(p) for p in final]},'runtime_gold_access':'none_at_runtime'})
      finally:
       client.close();adapter.close()

@@ -109,14 +109,15 @@ class SequentialRescue:
                  settings=RescueSettings(), emit: Callable | None = None,
                  planner: Callable | None = None, planner_token_count: Callable | None = None,
                  output_protocol: str = 'json', repair_mode: bool = False,
-                 direct_first: bool = False):
+                 direct_first: bool = False, direct_only: bool = False):
         self.llm = llm; self.retrieve = retrieve; self.token_count = token_count
         self.planner = planner
         self.planner_token_count = planner_token_count
         if output_protocol not in ('json','lines_v1'):raise ValueError('Unsupported output protocol')
         self.output_protocol = output_protocol
         self.repair_mode = repair_mode
-        self.direct_first = direct_first
+        self.direct_first = direct_first or direct_only
+        self.direct_only = direct_only
         if self.direct_first and not self.repair_mode:
             raise ValueError('direct_first requires repair_mode=True')
         self.settings = settings; self.emit = emit or (lambda event: None)
@@ -281,6 +282,11 @@ class SequentialRescue:
                             'direct_answered': True, 'context': context, 'history': history,
                             'events': events, 'calls': calls, 'rescue_rounds': total_rounds}
                 event('direct_first_abstention', evidence_ids=direct['evidence_ids'])
+                if self.direct_only:
+                    return {'answer': 'Unknown', 'completed_sequential': False, 'fallback': False,
+                            'direct_answered': False, 'context': context, 'history': history,
+                            'events': events, 'calls': calls, 'rescue_rounds': total_rounds,
+                            'failure_reason': 'direct_abstention'}
             if decomposed_questions is not None:
                 if not isinstance(decomposed_questions,list):raise ProtocolError('Invalid offline subquestions')
                 event('offline_decomposition', subquestions=decomposed_questions, model_call=False)

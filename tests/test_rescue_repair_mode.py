@@ -47,6 +47,13 @@ class Tests(unittest.TestCase):
   out=engine.run('Original',[Passage('a','text')],decomposed_questions=['q1'])
   self.assertEqual(out['answer'],'A');self.assertFalse(out.get('direct_answered',False))
   self.assertTrue(any(e['kind']=='direct_first_abstention' for e in out['events']))
+ def test_direct_only_returns_unknown_after_explicit_abstention(self):
+  no='Answer: Unknown\nAnswerable: no\nEvidence: none'
+  engine=self.engine(iter([no]),lambda *a:self.fail())
+  engine.direct_first=True;engine.direct_only=True
+  out=engine.run('Original',[Passage('a','text')],decomposed_questions=['q1'])
+  self.assertEqual(out['answer'],'Unknown');self.assertEqual(out['failure_reason'],'direct_abstention')
+  self.assertEqual(len(out['calls']),1)
  def test_direct_first_requires_repair_mode(self):
   with self.assertRaises(ValueError):
    SequentialRescue(lambda *a:None,lambda *a:[],lambda *a:1,repair_mode=False,direct_first=True)
