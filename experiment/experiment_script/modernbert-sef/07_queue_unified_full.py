@@ -17,6 +17,12 @@ def main():
  env={**os.environ,'PYTHONPATH':str(ROOT/'src')};save()
  def run(ds,arm,extra=None):
   extra=extra or [];key=ds+'/'+arm+(' '+' '.join(extra) if extra else '');state['current']=key;save()
+  folder=owner/ds/(arm if not extra else (extra[1] if arm=='dcd-variant' else f'{extra[1]}-tau-{float(extra[3]):.6f}'))
+  summary=folder/'summary-1000.json'
+  if summary.exists():
+   s=load(summary)
+   if s.get('status')!='completed' or s.get('n')!=1000:raise ValueError('Invalid completed summary')
+   state['completed'].append(key);save();return
   command=[sys.executable,'-u',str(owner/'scripts/06_run_unified_full_arm.py'),'--dataset',ds,'--arm',arm,'--workers','5','--execute',*extra]
   with (owner/'logs'/('arm-'+str(len(state['completed']))+'.log')).open('a') as f:
    p=subprocess.run(command,cwd=ROOT,env=env,stdout=f,stderr=subprocess.STDOUT)
@@ -26,7 +32,10 @@ def main():
   for ds in ('hotpotqa','two_wiki','musique'):
    for arm in ('native-top5','native-top10','dcd-all','native-top20'):run(ds,arm)
   variants=('native10-raw10-dense10','native10-raw20-dense10','native10-raw30-dense10','native10-raw50-dense10','native5-raw30-dense15','native15-raw30-dense5')
-  for variant in variants:run('two_wiki','dcd-variant',['--variant',variant])
+  if (owner/'skip-dcd-variants.json').exists():
+   state['cancelled_dcd_variants']=list(variants);save()
+  else:
+   for variant in variants:run('two_wiki','dcd-variant',['--variant',variant])
   # Lowest new count-loss that remains below the declared relative-2% boundary,
   # descending thresholds maximize observed filtering without best-answer selection.
   low={}

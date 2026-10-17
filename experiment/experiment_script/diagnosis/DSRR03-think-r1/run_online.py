@@ -160,11 +160,13 @@ def main():
             finally:
                 planner.close();adapter.close()
                 with lock:active-=1
-        try:
-            with ThreadPoolExecutor(max_workers=a.workers) as ex:
-                for offset in range(0,len(items),a.workers):list(ex.map(one,items[offset:offset+a.workers]))
-        except Exception as e:
-            atomic(folder/f'failed-{a.limit}.json',{'error':repr(e),'at':now(),'status':'protocol_failure'});raise
+        def guarded(item):
+            try:one(item)
+            except Exception as e:
+                atomic(folder/'items'/f'{item["id"]}.json',{'status':'failed','query_id':item['id'],'error':repr(e),'fingerprint':fp,'at':now()})
+                print('item_failed',a.dataset,item['id'],repr(e),flush=True)
+        with ThreadPoolExecutor(max_workers=a.workers) as ex:
+            for offset in range(0,len(items),a.workers):list(ex.map(guarded,items[offset:offset+a.workers]))
     finally:runtime_llm.close()
     from hipporag.evaluation.qa_eval import QAExactMatch,QAF1Score
     answers={};gold={}
@@ -172,7 +174,10 @@ def main():
         r=json.loads(l);v=r.get('answer',r.get('answers'));answers[r['id']]=v if isinstance(v,list) else [v]
     for l in (ROOT/'experiment/shared/00_1000_query'/f'{a.dataset}.official_gold_evidence.jsonl').read_text().splitlines():
         r=json.loads(l);b=r.get('gold_evidence') or r.get('official_evidence');gold[r['id']]={'chunk-'+hashlib.md5(f'{e["title"]}\n{e["text"]}'.encode()).hexdigest() for e in b['evidence']}
-    rows=[load(folder/'items'/f'{i["id"]}.json') for i in items];summaries={}
+    rows=[load(folder/'items'/f'{i["id"]}.json') for i in items]
+failed_ids=[r['query_id'] for r in rows if r['status']!='success']
+for i in items:assert (folder/'items'/f'{i["id"]}.json').exists()
+rows=[r for r in rows if r['status']=='success'];summaries={}
     for arm in ('off','dsrr'):
         em=QAExactMatch().calculate_metric_scores([answers[i['id']] for i in items],[r['arms'][arm]['answer'] for r in rows])[1];f1=QAF1Score().calculate_metric_scores([answers[i['id']] for i in items],[r['arms'][arm]['answer'] for r in rows])[1];per=[]
         for i,r,e,f in zip(items,rows,em,f1):
@@ -182,6 +187,7 @@ def main():
             per.append(m)
         summaries[arm]={k:sum(r[k] for r in per)/len(per) for k in per[0] if k!='id'}
         summaries[arm].update({'per_item':per,'avg_k':sum(len(r['arms'][arm]['context']) for r in rows)/len(rows),'rescue_rounds':sum(r['arms'][arm]['rescue_rounds'] for r in rows),'completed_sequential':sum(r['arms'][arm]['completed_sequential'] for r in rows),'fallback':sum(r['arms'][arm]['fallback'] for r in rows)})
+    if failed_ids:decision_note='incomplete_items'
     de=100*(summaries['dsrr']['em']-summaries['off']['em']);df=100*(summaries['dsrr']['f1']-summaries['off']['f1'])
     decision='passed'
     if a.limit>=10 and (de< -5.00000001 or df< -2.00000001):decision='hold_quality_regression'
@@ -189,11 +195,12 @@ def main():
     planner_calls=[load(p) for p in (folder/'planner-calls').glob('*/*.json')];qa_calls=[load(p) for i in items for p in (folder/'qa-requests'/i['id']).glob('*.json')]
     pu={k:sum(x['metadata'].get(k) or 0 for x in planner_calls) for k in ('prompt_tokens','completion_tokens','total_tokens')}
     qu={k:sum(x['metadata'].get(k) or 0 for x in qa_calls) for k in ('prompt_tokens','completion_tokens','total_tokens')}
-    summary={'at':now(),'candidate':'DSRR03-think-r1','dataset':a.dataset,'stage':f'smoke-{a.limit}','requested':a.limit,'completed':len(rows),'failed':0,'duplicates':0,'arms':summaries,'delta_em_pp':de,'delta_f1_pp':df,'decision':decision,'selection':'hold',
+    summary={'at':now(),'candidate':'DSRR03-think-r1','dataset':a.dataset,'stage':f'smoke-{a.limit}','requested':a.limit,'completed':len(rows),'failed':len(failed_ids),'failed_ids':failed_ids,'duplicates':0,'arms':summaries,'delta_em_pp':de,'delta_f1_pp':df,'decision':decision,'selection':'hold',
         'planner_effective_thinking':planner_body['enable_thinking'],'qa_effective_thinking':qa_body['enable_thinking'],
         'planner_calls':len(planner_calls),'planner_usage':pu,'qa_unique_requests':len(qa_calls),'qa_usage':qu,
         'repaired_plans':sum(1 for r in rows if r['plan_trace']['repaired']),'review_rejected':sum(1 for r in rows if not r['plan_trace']['review_accepted']),'rescue_retrieval_requests':sum(len(list((folder/'retrieval-requests'/i['id']).glob('*.json'))) for i in items),
         'workers':a.workers,'peak_concurrency':peak,'wall_seconds':time.monotonic()-start,'runtime_gold_access':'none','external_cap':EXTERNAL_CAP,'contract_sha256':fp}
+    if failed_ids:summary['decision']='needs_review_incomplete_items'
     dest=folder/f'summary-{a.limit}.json';atomic(dest,summary)
     with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as f:f.write(f'\n- {now()} DSRR03-think-r1 {a.dataset} smoke-{a.limit} {len(rows)}/{a.limit}; `{dest}`; {decision}; planner thinking={planner_body["enable_thinking"]}, QA thinking={qa_body["enable_thinking"]}; EM/F1/ER/FCR/Recall/calls/tokens; runtime Gold none.\n')
     print(json.dumps({k:v for k,v in summary.items() if k!='arms'},indent=2),flush=True)
