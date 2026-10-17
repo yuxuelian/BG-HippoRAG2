@@ -360,6 +360,8 @@ class SequentialRescue:
         except BudgetExceeded as e:
             failure = str(e); event('budget_stop', reason=failure)
         except ProtocolError as e:
+            if not self.repair_mode:
+                raise
             # Preserve the malformed response in the trace but keep the item
             # recoverable through one budget-safe original-question fallback.
             failure = str(e); event('protocol_stop', reason=failure)

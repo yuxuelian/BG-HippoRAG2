@@ -24,8 +24,8 @@ ROOT=next(p for p in Path(__file__).resolve().parents if (p/'SEF').is_dir())
 OWNER=ROOT/'experiment/experiment_results/ablation/ABL02-dsrr-only'
 SNAPSHOT=ROOT/'experiment/experiment_results/dcfrag-end-to-end-2026-02-08/results/paired-2x2-sef-v3-threshold020-full-v1/full'
 # Component bit order: C (constant), DCD, SEF, DSRR.
-SOURCE={'C000':'native20','C001':'native20','C100':'dcd-all','C101':'dcd-all',
-        'C010':'native20-sef','C011':'native20-sef','C110':'dcd-sef','C111':'dcd-sef'}
+SOURCE={'C000':'native20','C001':'native20','C100':'native20+dense5','C101':'native20+dense5',
+        'C010':'native20-sef','C011':'native20-sef','C110':'native20-sef+dense5','C111':'native20-sef+dense5'}
 DSRR={'C001','C101','C011','C111'}
 # Native Top-x controls: x is the corresponding DCF arm's actual selected count.
 MATCHED={'NTX010':'C010','NTX110':'C110'}
@@ -44,24 +44,30 @@ def gold_evidence(dataset):
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa','musique','two_wiki'),required=True);ap.add_argument('--limit',type=int,choices=(1,10,100),required=True);ap.add_argument('--workers',type=int,default=5);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
  if a.workers!=5: raise ValueError('registered topology requires --workers=5')
- out=OWNER/f'repaired-components-direct-first-{a.dataset}-smoke{a.limit}-v3'
+ out=OWNER/f'additive-dcd-direct-first-{a.dataset}-smoke{a.limit}-v1'
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
  if model['chat_model']!='Qwen3.5-9B-AWQ-4bit' or not model['api_base'].startswith('http://127.0.0.1:') or body['enable_thinking']:raise ValueError('expected non-thinking loopback Qwen')
  paths=resolve_paths(a.dataset);rows=load_runtime_items(paths['queries'],a.limit);plans=OWNER/f'decomposed-questions/items/{a.dataset}'
  prepared={}
  for row in rows:
   selected={}
-  for arm,source in SOURCE.items():
+  snapshots={}
+  for source in ('native20','native20-sef','dcd-all'):
    result=load(SNAPSHOT/source/a.dataset/'results'/f'{row["id"]}.json')
-   if result.get('query_id')!=row['id'] or result.get('question')!=row['question']:raise ValueError(f'snapshot identity mismatch {arm}/{row["id"]}')
-   selected[arm]=result['final_context_passage_keys']
-  native=load(SNAPSHOT/'native20'/a.dataset/'results'/f'{row["id"]}.json')['candidate_passage_keys']
+   if result.get('query_id')!=row['id'] or result.get('question')!=row['question']:raise ValueError(f'snapshot identity mismatch {source}/{row["id"]}')
+   snapshots[source]=result
+  native=snapshots['native20']['final_context_passage_keys']
+  dense=[key for key in snapshots['dcd-all']['dense_rerank_top10_passage_keys'][:5] if key not in native]
+  native_sef=snapshots['native20-sef']['final_context_passage_keys']
+  def merge_additive(base): return list(dict.fromkeys([*base,*dense]))
+  selected.update({'C000':native,'C001':native,'C100':merge_additive(native),'C101':merge_additive(native),
+                   'C010':native_sef,'C011':native_sef,'C110':merge_additive(native_sef),'C111':merge_additive(native_sef)})
   for control,matched in MATCHED.items(): selected[control]=native[:len(selected[matched])]
   plan=load(plans/f'{row["id"]}.json')
   if plan['id']!=row['id'] or plan['question']!=row['question'] or not plan.get('decomposed_questions'):raise ValueError(f'offline plan mismatch {row["id"]}')
   prepared[row['id']]={'question':row['question'],'keys':selected,'plan':plan['decomposed_questions']}
  arms=list(SOURCE)+list(MATCHED)
- contract={'experiment':'repaired-components-direct-first','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'source_arms':SOURCE,'native_top_x_controls':MATCHED,'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'precomputed arrays only','runtime_gold_access':'none_at_runtime'}
+ contract={'experiment':'additive-dcd-direct-first','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'source_arms':SOURCE,'native_top_x_controls':MATCHED,'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'precomputed arrays only','runtime_gold_access':'none_at_runtime'}
  fp=digest(contract)
  if (out/'run-manifest.json').exists() and load(out/'run-manifest.json')!=contract:raise ValueError('output contract drift')
  if not (out/'run-manifest.json').exists():atomic(out/'run-manifest.json',contract)
