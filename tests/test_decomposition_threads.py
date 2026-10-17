@@ -27,7 +27,11 @@ class Tests(unittest.TestCase):
     second=m.reserve('hotpotqa','x',request,plan)
     self.assertNotEqual(first,second)
     self.assertEqual(len(list((root/'external-call-ledger').glob('*.json'))),2)
-    with self.assertRaisesRegex(RuntimeError,'Uncertain'):m.reserve('hotpotqa','x',request,plan)
+    m.atomic(root/'DECOMPOSITION_RETRY_AUTHORIZATION.json',{'approved':True,'allow_uncertain_resend':True})
+    third=m.reserve('hotpotqa','x',request,plan)
+    self.assertNotEqual(second,third)
+    self.assertEqual(len(list((root/'external-call-ledger').glob('*.json'))),3)
+    self.assertTrue(list((root/'plan-attempt-history/hotpotqa/x').glob('*.json')))
  def test_actual_call_waits_one_second_and_repeat_is_skipped(self):
   class Client:
    def __init__(self,*a,**k):pass
@@ -39,6 +43,8 @@ class Tests(unittest.TestCase):
    with patch.object(m,'OWNER',root),patch.object(m.time,'sleep') as sleep:
     result=m.process_dataset('hotpotqa',[row],SimpleNamespace(reuse_only=False,delay_seconds=1),out,cfg,{},Client)
     self.assertEqual(result['new_calls'],1);sleep.assert_called_once_with(1)
+    import json
+    self.assertEqual(json.loads((out/'hotpotqa.jsonl').read_text())['decomposed_questions'],['q1'])
     result=m.process_dataset('hotpotqa',[row],SimpleNamespace(reuse_only=False,delay_seconds=1),out,cfg,{},lambda *a,**k:self.fail())
     self.assertEqual(result['skipped'],1)
 if __name__=='__main__':unittest.main()

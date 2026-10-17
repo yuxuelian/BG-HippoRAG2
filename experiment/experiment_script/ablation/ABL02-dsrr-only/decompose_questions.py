@@ -34,7 +34,10 @@ def load(path):return json.loads(path.read_text())
 def digest(value):return hashlib.sha256(json.dumps(value,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 def atomic(path,value):
  path.parent.mkdir(parents=True,exist_ok=True)
- tmp=path.with_suffix(path.suffix+'.tmp');tmp.write_text(json.dumps(value,ensure_ascii=False,indent=2)+'\n');tmp.replace(path)
+ tmp=path.with_suffix(path.suffix+'.tmp')
+ with tmp.open('w') as stream:
+  stream.write(json.dumps(value,ensure_ascii=False,indent=2)+'\n');stream.flush();os.fsync(stream.fileno())
+ tmp.replace(path)
 def valid_array(value,question):return validate_decomposition(value,question)
 def decode(raw,question):
  obj=json.loads(raw)
@@ -48,7 +51,10 @@ def export_jsonl(out,dataset,rows):
   assert item['id']==row['id'] and item['question']==row['question']
   records.append(json.dumps(item,ensure_ascii=False))
   counts['complete' if valid_array(item.get(FIELD),row['question']) else 'missing']+=1
- tmp=out/(dataset+'.jsonl.tmp');tmp.write_text('\n'.join(records)+'\n');tmp.replace(out/(dataset+'.jsonl'))
+ tmp=out/(dataset+'.jsonl.tmp')
+ with tmp.open('w') as stream:
+  stream.write('\n'.join(records)+'\n');stream.flush();os.fsync(stream.fileno())
+ tmp.replace(out/(dataset+'.jsonl'))
  atomic(out/(dataset+'-status.json'),{'at':now(),'requested':len(rows),**counts})
  return dict(counts)
 
@@ -58,23 +64,23 @@ def cached_array(saved,question,cfg):
  except (ValueError,TypeError,KeyError):original=decomposition_question(messages)
  if original!=question:raise ValueError('Cached question identity mismatch')
  if saved['request'].get('model')!=cfg['chat_model']:raise ValueError('Cached model mismatch')
- if saved.get('status')!='responded':raise RuntimeError('Uncertain previous request; no resend')
+ if saved.get('status')!='responded':return None
  if saved['metadata'].get('finish_reason')!='stop':return None
  try:return decode(saved['raw'],question)
  except (ValueError,TypeError):return None
 
 def reserve(ds,qid,request,planpath):
- """One ledger file per SENT ATTEMPT, including unsuccessful attempts; global cap."""
+ """One ledger per attempt; preserve uncertain history before authorized resend."""
  (OWNER/'locks').mkdir(parents=True,exist_ok=True)
  with BUDGET_LOCK, (OWNER/'locks/planner-budget.lock').open('a') as lock:
   fcntl.flock(lock,fcntl.LOCK_EX)
   ledger=OWNER/'external-call-ledger';ledger.mkdir(parents=True,exist_ok=True)
   entries=list(ledger.glob('*.json'))
-  if len(entries)>=3000:
-   STOP.set();raise RuntimeError('External cap3000 exhausted')
   base=ds+'-'+qid
   prior=[p for p in entries if p.stem==base or p.stem.startswith(base+'--attempt-')]
-  if any(load(p).get('status')!='responded' for p in prior):raise RuntimeError('Uncertain previous request; no resend')
+  if any(load(p).get('status')!='responded' for p in prior):
+   auth=load(OWNER/'DECOMPOSITION_RETRY_AUTHORIZATION.json')
+   if not auth.get('approved') or not auth.get('allow_uncertain_resend'):raise RuntimeError('Uncertain resend not authorized')
   reservation=ledger/(base+'.json' if not prior else base+'--attempt-'+str(len(prior)+1)+'.json')
   if reservation.exists():raise RuntimeError('Attempt reservation collision')
   # Preserve previous raw response when rerunning an explicitly failed item.
@@ -128,11 +134,12 @@ def process_dataset(ds,rows,args,out,cfg,body,client_factory=QuestionPlanner):
     atomic(target,{**row,FIELD:array,'decomposition_metadata':{'source':source,'prompt_version':version,'model':cfg['chat_model'],'at':now()}})
     if errorpath.exists():errorpath.unlink()
     counts['saved']+=1;consecutive_failures=0
-    print('SAVED',ds,qid,version,flush=True)
-    if counts['saved']%25==0:export_jsonl(out,ds,rows)
+    export_jsonl(out,ds,rows)
+    print('SAVED_AND_JSONL_WRITTEN',ds,qid,version,flush=True)
    except Exception as error:
-    atomic(errorpath,{'id':qid,'question':q,'error':repr(error),'at':now(),'retry_policy':'next run retries known failed responses; uncertain sent requests never resent'})
+    atomic(errorpath,{'id':qid,'question':q,'error':repr(error),'at':now(),'retry_policy':'one attempt per missing item this invocation; next invocation retries uncertain; history preserved'})
     counts['failed']+=1;consecutive_failures+=1
+    export_jsonl(out,ds,rows)
     print('FAILED',ds,qid,repr(error),flush=True)
     if consecutive_failures>=5:
      STOP.set();print('STOP five consecutive failures',ds,flush=True);break
@@ -158,7 +165,9 @@ def run(args,out):
  cfg=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text())['model']['ds_llm']
  if cfg['chat_model']!='deepseek-flash':raise ValueError('Expected deepseek-flash')
  auth=load(OWNER/'AUTHORIZATION.json')
- if not auth['approved'] or auth['max_new_external_calls']!=3000:raise ValueError('Budget approval missing')
+ retry_auth=load(OWNER/'DECOMPOSITION_RETRY_AUTHORIZATION.json')
+ if not auth['approved'] or not retry_auth.get('approved') or not retry_auth.get('supersedes_3000_total_call_cap'):
+  raise ValueError('Scoped decomposition retry approval missing')
  for line in (ROOT/'experiment/shared/common_config/.env').read_text().splitlines():
   if '=' in line and not line.lstrip().startswith('#'):
    k,v=line.removeprefix('export ').split('=',1)
