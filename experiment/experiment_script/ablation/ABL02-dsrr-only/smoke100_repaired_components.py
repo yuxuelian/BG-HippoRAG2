@@ -29,7 +29,7 @@ from runner_support import load_runtime_items, parse_sealed_index_config, resolv
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "SEF").is_dir())
 OWNER = ROOT / "experiment/experiment_results/ablation/ABL02-dsrr-only"
-OUT = OWNER / "repaired-components-smoke100-v2"
+OUT = OWNER / "repaired-components-smoke100-v3-direct-first"
 # C/D/S bit order: C=0 fixed (no other module), D=DCD, S=SEF, R=DSRR.
 ARM_CONTEXTS = {
     "C000": "C001", "C001": "C001",
@@ -106,13 +106,13 @@ def main():
         prepared[row["id"]] = {"question": row["question"], "contexts": contexts, "plan": plan["decomposed_questions"]}
 
     contract = {
-        "experiment": "repaired-components-smoke100-v2", "stage": "smoke-100", "dataset": "hotpotqa",
+        "experiment": "repaired-components-smoke100-v3-direct-first", "stage": "smoke-100", "dataset": "hotpotqa",
         "ordered_ids_sha256": digest([row["id"] for row in rows]), "arms": list(ARM_CONTEXTS),
         "context_sources": ARM_CONTEXTS, "dsrr_arms": sorted(DSRR_ARMS),
         "engine_sha256": hashlib.sha256((ROOT / "src/hipporag/qa_rescue.py").read_bytes()).hexdigest(),
         "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
         "qa_model": model_cfg["chat_model"], "qa_endpoint": model_cfg["api_base"], "qa_body": body,
-        "output_protocol": "lines_v1", "repair_mode": True,
+        "output_protocol": "lines_v1", "repair_mode": True, "direct_first": True,
         "retrieval": "DSRR only: sealed HotpotQA index, Native10 rescue; direct arms none",
         "decomposition": "existing offline decomposed_questions; no planner calls", "runtime_gold_access": "none_at_runtime",
     }
@@ -235,7 +235,8 @@ def main():
                                 atomic(path, {"seed": seed, "round": round_number, "passages": [vars(value) for value in extra]})
                                 return extra
                             result = SequentialRescue(llm, retrieve, count, settings, emit,
-                                                      output_protocol="lines_v1", repair_mode=True).run(
+                                                      output_protocol="lines_v1", repair_mode=True,
+                                                      direct_first=True).run(
                                 info["question"], passages, decomposed_questions=info["plan"])
                             answer = result["answer"]
                             final_context = result["context"]

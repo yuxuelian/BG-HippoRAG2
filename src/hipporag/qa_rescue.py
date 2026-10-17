@@ -108,13 +108,17 @@ class SequentialRescue:
     def __init__(self, llm: Callable, retrieve: Callable, token_count: Callable,
                  settings=RescueSettings(), emit: Callable | None = None,
                  planner: Callable | None = None, planner_token_count: Callable | None = None,
-                 output_protocol: str = 'json', repair_mode: bool = False):
+                 output_protocol: str = 'json', repair_mode: bool = False,
+                 direct_first: bool = False):
         self.llm = llm; self.retrieve = retrieve; self.token_count = token_count
         self.planner = planner
         self.planner_token_count = planner_token_count
         if output_protocol not in ('json','lines_v1'):raise ValueError('Unsupported output protocol')
         self.output_protocol = output_protocol
         self.repair_mode = repair_mode
+        self.direct_first = direct_first
+        if self.direct_first and not self.repair_mode:
+            raise ValueError('direct_first requires repair_mode=True')
         self.settings = settings; self.emit = emit or (lambda event: None)
 
     def run(self, question, initial, *, decomposed_questions=None):
@@ -127,7 +131,7 @@ class SequentialRescue:
             item = {'kind': kind, **data}; events.append(item); self.emit(item)
         def ask(kind, system, data, schema, budget):
             nonlocal working_ids
-            final_call = kind in ('final','fallback')
+            final_call = kind in ('direct','final','fallback')
             limit = self.settings.max_calls if final_call or not self.repair_mode else self.settings.max_calls-1
             if len(calls) >= limit: raise BudgetExceeded('model_call_budget')
             if self.repair_mode and 'completed_qa' in data:
@@ -267,6 +271,16 @@ class SequentialRescue:
             obj['answer'] = value.strip(); return obj
         failure = None
         try:
+            # Preserve a competent direct answer exactly; DSRR is a rescue path for
+            # explicit abstentions, not a second chance to overwrite an answer.
+            if self.direct_first:
+                direct = answer(question, 'direct')
+                event('direct_first', result=direct, context_ids=list(working_ids))
+                if direct['answerable']:
+                    return {'answer': direct['answer'], 'completed_sequential': False, 'fallback': False,
+                            'direct_answered': True, 'context': context, 'history': history,
+                            'events': events, 'calls': calls, 'rescue_rounds': total_rounds}
+                event('direct_first_abstention', evidence_ids=direct['evidence_ids'])
             if decomposed_questions is not None:
                 if not isinstance(decomposed_questions,list):raise ProtocolError('Invalid offline subquestions')
                 event('offline_decomposition', subquestions=decomposed_questions, model_call=False)

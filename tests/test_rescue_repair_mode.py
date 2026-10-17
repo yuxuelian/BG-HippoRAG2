@@ -33,6 +33,23 @@ class Tests(unittest.TestCase):
   engine=self.engine(iter([no,yes]),lambda *a:self.fail(),RescueSettings(max_calls=2))
   out=engine.run('Original',[Passage('a','text')],decomposed_questions=['q1'])
   self.assertTrue(out['fallback']);self.assertEqual(out['answer'],'A');self.assertEqual(len(out['calls']),2)
+ def test_direct_first_returns_supported_direct_answer_without_chain(self):
+  yes='Answer: A\nAnswerable: yes\nEvidence: p1'
+  engine=self.engine(iter([yes]),lambda *a:self.fail())
+  engine.direct_first=True
+  out=engine.run('Original',[Passage('a','text')],decomposed_questions=['q1'])
+  self.assertEqual(out['answer'],'A');self.assertTrue(out['direct_answered']);self.assertEqual(len(out['calls']),1)
+  self.assertTrue(any(e['kind']=='direct_first' for e in out['events']))
+ def test_direct_first_only_chains_after_explicit_abstention(self):
+  no='Answer: Unknown\nAnswerable: no\nEvidence: none';yes='Answer: A\nAnswerable: yes\nEvidence: p1'
+  engine=self.engine(iter([no,yes,yes]),lambda *a:self.fail())
+  engine.direct_first=True
+  out=engine.run('Original',[Passage('a','text')],decomposed_questions=['q1'])
+  self.assertEqual(out['answer'],'A');self.assertFalse(out.get('direct_answered',False))
+  self.assertTrue(any(e['kind']=='direct_first_abstention' for e in out['events']))
+ def test_direct_first_requires_repair_mode(self):
+  with self.assertRaises(ValueError):
+   SequentialRescue(lambda *a:None,lambda *a:[],lambda *a:1,repair_mode=False,direct_first=True)
  def test_budget_fit_preserves_store(self):
   yes='Answer: A\nAnswerable: yes\nEvidence: p1'
   def count(messages):return 10+100*len(json.loads(messages[-1]['content']).get('context_all',[]))
