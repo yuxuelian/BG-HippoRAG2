@@ -108,9 +108,9 @@ def main():
   # All non-answer protocol and retrieval functions remain byte-identical.
   unchanged=['merge_passages','seed_key','object_schema','select_initial','RescueSettings']
   for name in unchanged:
-   a=next(n for n in oldast.body if getattr(n,'name',None)==name)
-   b=next(n for n in newast.body if getattr(n,'name',None)==name)
-   if __import__('ast').dump(a)!=__import__('ast').dump(b):raise ValueError('Unreviewed change: '+name)
+   oldnode=next(n for n in oldast.body if getattr(n,'name',None)==name)
+   newnode=next(n for n in newast.body if getattr(n,'name',None)==name)
+   if __import__('ast').dump(oldnode)!=__import__('ast').dump(newnode):raise ValueError('Unreviewed change: '+name)
  cp=oldcontract;fp=digest(cp)
  atomic(folder/'resume-execution.json',{'at':now(),'execution_contract':execution_contract,'original_contract_sha256':fp,
       'authorized_patch':'normally finished nonconcise answer rejected; no answer slicing; one bounded original-question fallback',
