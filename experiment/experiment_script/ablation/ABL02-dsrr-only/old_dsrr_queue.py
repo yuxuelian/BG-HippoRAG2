@@ -9,7 +9,7 @@ def main():
  total_failed=0
  for ds in ('hotpotqa','two_wiki','musique'):
   log=OWNER/'logs'/f'{ds}-old-dsrr-full.log';log.parent.mkdir(parents=True,exist_ok=True)
-  cmd=[sys.executable,str(OWNER/'old-dsrr-scripts/old_dsrr_dataset.py'),'--dataset',ds,'--workers','5']
+  cmd=[sys.executable,str(OWNER/'old-dsrr-scripts/old_dsrr_dataset.py'),'--dataset',ds,'--workers','8']
   (OWNER/'queue-status.json').write_text(json.dumps({'status':'running','dataset':ds,'log':str(log)},indent=2)+'\n')
   with log.open('a') as f:code=subprocess.run(cmd,stdout=f,stderr=subprocess.STDOUT).returncode
   if code:

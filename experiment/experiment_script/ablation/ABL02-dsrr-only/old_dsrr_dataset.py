@@ -119,8 +119,17 @@ def main():
  execution_contract=cp
  offline_auth=load(OWNER/'OLD_DSRR_FULL_AUTHORIZATION.json')
  if not offline_auth.get('approved') or offline_auth['runner_sha256']!=sha(Path(__file__)):raise ValueError('Offline runner authorization mismatch')
- if (folder/'contract.json').exists() and load(folder/'contract.json')!=cp:raise ValueError('Offline contract changed')
- atomic(folder/'contract.json',cp)
+ if (folder/'contract.json').exists():
+  stored=load(folder/'contract.json')
+  semantic=lambda x:{k:v for k,v in x.items() if k not in ('sources','source_commit')}
+  if semantic(stored)!=semantic(cp):raise ValueError('Result settings changed')
+  migration=load(OWNER/'WORKERS8_AUTHORIZATION.json')
+  if migration['runner_sha256']!=sha(Path(__file__)) or not migration['approved']:raise ValueError('Worker migration unauthorized')
+  for rel,h in stored['sources'].items():
+   if sha(ROOT/rel)!=h and not rel.endswith('/old_dsrr_dataset.py'):raise ValueError('Unexpected source change: '+rel)
+  atomic(folder/'workers8-execution.json',{'execution_contract':cp,'workers':a.workers,'at':now(),'retained_fingerprint':digest(stored)})
+  cp=stored;fp=digest(cp)
+ else:atomic(folder/'contract.json',cp)
  legacy_fp=prior_contracts
  atomic(folder/'resume-execution.json',{'at':now(),'execution_contract':execution_contract,'reused_contracts':sorted(prior_contracts),
       'legacy_success_policy':'new DSRR results retained separately, never reused for old-engine ablation'})
