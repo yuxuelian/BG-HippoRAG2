@@ -61,6 +61,15 @@ def generation(client,url,model,body,messages,schema,budget,path):
  if not isinstance(text,str):raise ProtocolError('Missing final content')
  return text,meta
 
+class PlannerUnavailable(RuntimeError):
+ """Single-shot external request unavailable; never automatically resent."""
+
+def isolated_item_failure(error):
+ item_errors=(' did not finish normally','Non-JSON model response','Invalid response fields','Invalid answer schema',
+              'Invalid supporting passage IDs','Invalid abstention passage IDs','Invalid failure feedback',
+              'Success cannot have failure type','Invalid resolution','Invalid route','Invalid search seed')
+ return isinstance(error,PlannerUnavailable) or (isinstance(error,(ProtocolError,DSRRProtocolError)) and any(s in str(error) for s in item_errors))
+
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa','two_wiki','musique'),required=True);ap.add_argument('--workers',type=int,default=5);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
  if OWNER!=ROOT/'experiment/experiment_results/ablation/ABL02-dsrr-only':raise ValueError('Owned copy only')
@@ -121,8 +130,16 @@ def main():
    newnode=next(n for n in newast.body if getattr(n,'name',None)==name)
    if __import__('ast').dump(oldnode)!=__import__('ast').dump(newnode):raise ValueError('Unreviewed change: '+name)
  legacy_fp=digest(oldcontract);fp=digest(cp)
- if (folder/'contract.json').exists() and load(folder/'contract.json')!=cp:raise ValueError('Version contract changed')
- atomic(folder/'contract.json',cp)
+ if (folder/'contract.json').exists():
+  stored=load(folder/'contract.json')
+  semantic=lambda contract:{k:v for k,v in contract.items() if k not in ('source_commit','sources')}
+  if semantic(stored)!=semantic(cp):raise ValueError('Version result settings changed')
+  migration=load(OWNER/'NETWORK_ISOLATION_AUTHORIZATION.json')
+  if not migration.get('approved') or migration['runner_sha256']!=sha(Path(__file__)) or migration['engine_sha256']!=sha(ROOT/'src/hipporag/dsrr.py'):
+   raise ValueError('Operational migration source not authorized')
+  atomic(folder/'operational-migrations'/f'{digest(execution_contract)}.json',{'at':now(),'execution_contract':execution_contract,'retained_contract_sha256':digest(stored),'change':'isolate external transport failure, no resend, no generation changes'})
+  cp=stored;fp=digest(cp)
+ else:atomic(folder/'contract.json',cp)
  atomic(folder/'resume-execution.json',{'at':now(),'execution_contract':execution_contract,'original_contract_sha256':legacy_fp,
       'authorized_patch':'configured output budget; bounded failure labels; isolated per-item model-output errors',
       'legacy_success_policy':'explicit heterogeneous reuse; legacy1200, v2 configured budget; not strict uniform-budget ablation',
@@ -189,7 +206,7 @@ def main():
       if path.exists():
        saved=load(path)
        if saved.get('request')!=request:raise ProtocolError('Global plan request mismatch')
-       if saved.get('status')!='responded':raise ProtocolError('Plan already sent but incomplete; never resend')
+       if saved.get('status')!='responded':raise PlannerUnavailable('Plan already sent but incomplete; never resend')
        return saved['raw'],{**saved['metadata'],'global_plan_reuse':True}
       # Raw unreviewed decompose cache only; never use revised final plan.
       reused=None
@@ -207,11 +224,17 @@ def main():
       ledgers=list((OWNER/'external-call-ledger').glob('*.json'))
       if len(ledgers)>=3000:raise ProtocolError('Global external3000 budget exhausted')
       reservation=OWNER/'external-call-ledger'/f'{a.dataset}-{qid}.json'
-      if reservation.exists():raise ProtocolError('External call already reserved; no retry')
+      if reservation.exists():raise PlannerUnavailable('External call already reserved; no retry')
       atomic(reservation,{'status':'started','dataset':a.dataset,'query_id':qid,'request_sha256':digest(request),'at':now()})
       atomic(path,{'status':'started','request':request,'at':now()})
      if planner_client is None:planner_client=QuestionPlanner(pc['chat_model'],pc['api_base'],'DS_API_KEY',timeout=float(pc.get('timeout',120)),extra_body=pbody)
-     raw,meta=planner_client(messages,schema,budget)
+     try:
+      raw,meta=planner_client(messages,schema,budget)
+     except (httpx.TransportError,httpx.HTTPStatusError) as error:
+      # A sent request may have been billed. Preserve it and its reservation.
+      atomic(path,{'status':'uncertain','request':request,'error':repr(error),'at':now(),'automatic_retry':False})
+      atomic(reservation,{'status':'uncertain','dataset':a.dataset,'query_id':qid,'request_sha256':digest(request),'error':repr(error),'at':now(),'counts_against_cap':True})
+      raise PlannerUnavailable(repr(error)) from error
      atomic(path,{'status':'responded','request':request,'raw':raw,'metadata':meta,'at':now()})
      atomic(reservation,{'status':'responded','dataset':a.dataset,'query_id':qid,'request_sha256':digest(request),'metadata':meta,'at':now()})
      return raw,meta
@@ -257,10 +280,7 @@ def main():
     print('success',a.dataset,condition,qid,'answer',result['answer'],'rounds',result['rescue_rounds'],flush=True)
    except Exception as e:
     atomic(folder/condition/'failures'/f'{qid}.json',{'status':'failed','fingerprint':fp,'query_id':qid,'error':repr(e),'at':now()})
-    item_errors=(' did not finish normally','Non-JSON model response','Invalid response fields','Invalid answer schema',
-                 'Invalid supporting passage IDs','Invalid abstention passage IDs','Invalid failure feedback',
-                 'Success cannot have failure type','Invalid resolution','Invalid route','Invalid search seed')
-    if isinstance(e,(ProtocolError,DSRRProtocolError)) and any(s in str(e) for s in item_errors):
+    if isolated_item_failure(e):
      print('ITEM_FAILED',a.dataset,condition,qid,repr(e),flush=True)
      return
     raise
