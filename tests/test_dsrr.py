@@ -71,6 +71,13 @@ class Tests(unittest.TestCase):
             return '{"answerable":false',{'finish_reason':'length','prompt_tokens':10,'completion_tokens':budget,'total_tokens':10+budget}
         with self.assertRaisesRegex(ProtocolError,'did not finish normally'):
             DSRR(llm,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')])
+    def test_offline_array_bypasses_decomposition_even_with_planner(self):
+        model=Model([ans('A',['a']),ans('A',['a'])])
+        def forbidden(*args):self.fail('Offline mode must not invoke DeepSeek')
+        out=DSRR(model,lambda *a:self.fail(),lambda m:10,planner=forbidden).run('Original',[Passage('a','text')],decomposed_questions=['q1'])
+        self.assertEqual(out['answer'],'A')
+        self.assertFalse(any(c['component']=='plan' for c in out['calls']))
+        self.assertTrue(any(e['kind']=='offline_decomposition' for e in out['events']))
     def test_stop_uses_live_fallback(self):
         model=Model([{'subquestions':['q1']},ans(),{'action':'stop','query_seed':'','evidence_ids':[]},ans('A',['a'])])
         out=DSRR(model,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')]);self.assertTrue(out['fallback']);self.assertEqual(out['answer'],'A')

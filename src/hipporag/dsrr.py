@@ -114,7 +114,7 @@ class DSRR:
         self.planner_token_count = planner_token_count
         self.settings = settings; self.emit = emit or (lambda event: None)
 
-    def run(self, question, initial):
+    def run(self, question, initial, *, decomposed_questions=None):
         context = merge_passages(initial)
         if not context: raise ValueError('Initial context cannot be empty')
         history = []; events = []; calls = []; total_rounds = 0
@@ -202,9 +202,14 @@ class DSRR:
             obj['answer'] = value.strip(); return obj
         failure = None
         try:
-            plan = ask('plan', '',
-                       {'question': question}, object_schema({'subquestions': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1, 'maxItems': 4}}), self.settings.plan_tokens)
-            qs = plan['subquestions']
+            if decomposed_questions is not None:
+                # Offline input is authoritative; no planner/LLM call on this path.
+                qs = decomposed_questions
+                event('offline_decomposition', subquestions=qs, model_call=False)
+            else:
+                plan = ask('plan', '',
+                           {'question': question}, object_schema({'subquestions': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1, 'maxItems': 4}}), self.settings.plan_tokens)
+                qs = plan['subquestions']
             if not isinstance(qs, list) or not 1 <= len(qs) <= 4 or any(not isinstance(q, str) or not q.strip() or len(q) > 500 for q in qs):
                 raise ProtocolError('Invalid subquestion plan')
             qs = [q.strip() for q in qs]
