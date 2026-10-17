@@ -108,22 +108,30 @@ class SequentialRescue:
     def __init__(self, llm: Callable, retrieve: Callable, token_count: Callable,
                  settings=RescueSettings(), emit: Callable | None = None,
                  planner: Callable | None = None, planner_token_count: Callable | None = None,
-                 output_protocol: str = 'json'):
+                 output_protocol: str = 'json', repair_mode: bool = False):
         self.llm = llm; self.retrieve = retrieve; self.token_count = token_count
         self.planner = planner
         self.planner_token_count = planner_token_count
         if output_protocol not in ('json','lines_v1'):raise ValueError('Unsupported output protocol')
         self.output_protocol = output_protocol
+        self.repair_mode = repair_mode
         self.settings = settings; self.emit = emit or (lambda event: None)
 
     def run(self, question, initial, *, decomposed_questions=None):
         context = merge_passages(initial)
         if not context: raise ValueError('Initial context cannot be empty')
         history = []; events = []; calls = []; total_rounds = 0
+        initial_ids = {p.id for p in context}
+        working_ids = [p.id for p in context]
         def event(kind, **data):
             item = {'kind': kind, **data}; events.append(item); self.emit(item)
         def ask(kind, system, data, schema, budget):
-            if len(calls) >= self.settings.max_calls: raise BudgetExceeded('model_call_budget')
+            nonlocal working_ids
+            final_call = kind in ('final','fallback')
+            limit = self.settings.max_calls if final_call or not self.repair_mode else self.settings.max_calls-1
+            if len(calls) >= limit: raise BudgetExceeded('model_call_budget')
+            if self.repair_mode and 'completed_qa' in data:
+                data = {**data, 'completed_qa':[{k:h[k] for k in ('question','answer','evidence_ids')} for h in data['completed_qa']]}
             line_output = self.output_protocol == 'lines_v1' and kind != 'plan'
             citation_aliases = {}
             if line_output and kind != 'seed':
@@ -149,6 +157,23 @@ class SequentialRescue:
             if n is not None and (type(n) is not int or n < 1): raise ProtocolError('Invalid tokenizer count')
             if external_plan and n is None and len(json.dumps(messages, ensure_ascii=False)) > 16000:
                 raise BudgetExceeded('planner_input_character_guard')
+            if self.repair_mode and n is not None and 'context_all' in data:
+                data=dict(data);data['context_all']=list(data['context_all'])
+                before=[p['passage_id'] for p in data['context_all']]
+                cited={i for h in data['completed_qa'] for i in h['evidence_ids']}
+                def priority(p):
+                    key=citation_aliases.get(p['passage_id'],p['passage_id'])
+                    return (p['passage_id'] in cited, key in initial_ids)
+                while n>min(self.settings.input_tokens,self.settings.context_window-budget) and data['context_all']:
+                    candidates=[(priority(p),j) for j,p in enumerate(data['context_all'])]
+                    _,remove=min(candidates,key=lambda pair:(pair[0],-pair[1]))
+                    data['context_all'].pop(remove)
+                    messages[1]['content']=json.dumps(data,ensure_ascii=False)
+                    n=counter(messages)
+                kept={p['passage_id'] for p in data['context_all']}
+                working_ids=[citation_aliases.get(i,i) for i in before if i in kept]
+                if len(before)!=len(kept):event('context_fit',component=kind,before_ids=[citation_aliases.get(i,i) for i in before],working_ids=working_ids,input_tokens=n)
+                if not kept:raise BudgetExceeded('insufficient_execution_budget')
             if n is not None and (n > self.settings.input_tokens or n + budget > self.settings.context_window):
                 raise BudgetExceeded('context_budget_exhausted')
             transport_schema = None if line_output else schema
@@ -165,7 +190,8 @@ class SequentialRescue:
                 try:
                     if kind=='seed':return parse_seed(raw)
                     parsed=parse_answer(raw)
-                    if any(i not in citation_aliases for i in parsed['evidence_ids']):
+                    sent_ids={p['passage_id'] for p in data['context_all']}
+                    if any(i not in citation_aliases or i not in sent_ids for i in parsed['evidence_ids']):
                         raise LineProtocolError('Unknown citation label')
                     parsed['evidence_ids']=[citation_aliases[i] for i in parsed['evidence_ids']]
                     return parsed
@@ -190,10 +216,19 @@ class SequentialRescue:
             # Constrain citation IDs to this attempt's accumulated context.
             schema = object_schema({**answer_schema['properties'], 'evidence_ids': {
                 'type': 'array', 'items': {'type': 'string', 'enum': [p.id for p in context]}}})
-            obj = ask(component, answer_system, context_data(current), schema, self.settings.answer_tokens)
+            system=answer_system
+            if self.repair_mode and (component=='fallback' or current==question):
+                system += (' This is FINAL synthesis of the ORIGINAL question, not the last subquestion. '
+                           'Return the requested entity/type, not an intermediate condition or candidate list. '
+                           'Re-read source passages: a decomposition may contain a false premise or an unnecessary constraint. '
+                           'Do not follow an invalid premise or let tentative history override source evidence. '
+                           'Resolve comparisons, negation and set selection using the original wording. '
+                           'Do not change a supported intermediate answer unless source evidence warrants it.')
+            obj = ask(component, system, context_data(current), schema, self.settings.answer_tokens)
             if type(obj['answerable']) is not bool or not isinstance(obj['evidence_ids'], list): raise ProtocolError('Invalid answer schema')
             ids = obj['evidence_ids']
-            if any(not isinstance(i,str) for i in ids) or not set(ids)<={p.id for p in context}:
+            valid_ids=set(working_ids) if self.repair_mode else {p.id for p in context}
+            if any(not isinstance(i,str) for i in ids) or not set(ids)<=valid_ids:
                 raise ProtocolError('Invalid supporting passage IDs')
             if len(ids)!=len(set(ids)):
                 event('citation_ids_normalized',component=component,original_ids=ids)
@@ -239,7 +274,8 @@ class SequentialRescue:
                 failure = 'invalid_or_duplicate_plan'
             else:
                 for step, current in enumerate(qs + [question]):
-                    attempted = []; result = answer(current)
+                    attempted = []; feedback=[]; seed_repairs=0
+                    result = answer(current, 'final' if self.repair_mode and current==question else 'answer')
                     event('attempt', step=step, round=0, result=result, context_ids=[p.id for p in context])
                     for round_in_step in range(1, self.settings.rounds_per_step + 1):
                         if result['answerable']: break
@@ -248,9 +284,20 @@ class SequentialRescue:
                         seed = ask('seed', 'Generate ONE self-contained search query for the missing fact needed to answer the CURRENT subquestion. '
                                    'Use original question, full context and prior successful QA to resolve names/qualifiers. Do not invent an answer. '
                                    'Use newly retrieved information to refine the query, avoid previous seeds. JSON query_seed only, no reasoning.',
-                                   {**context_data(current), 'previous_seeds': attempted}, object_schema({'query_seed': {'type': 'string'}}), self.settings.seed_tokens)['query_seed']
+                                   {**context_data(current), 'previous_seeds': attempted,
+                                    **({'retrieval_feedback':feedback,'missing_relation':current} if self.repair_mode else {})}, object_schema({'query_seed': {'type': 'string'}}), self.settings.seed_tokens)['query_seed']
                         if not isinstance(seed, str) or not seed.strip() or len(seed) > 512 or '\n' in seed or not seed_key(seed):
                             raise ProtocolError('Invalid search seed')
+                        if seed_key(seed) in {seed_key(s) for s in attempted} and self.repair_mode and seed_repairs<1:
+                            event('duplicate_seed_detected',step=step,seed=seed)
+                            seed_repairs+=1
+                            seed=ask('seed','Generate ONE different self-contained search query for the unresolved relation. '
+                                     'Read the last retrieval feedback. Never merely repeat a previous query or invent an entity. '
+                                     'JSON query_seed only, no reasoning.',
+                                     {**context_data(current),'previous_seeds':attempted,'retrieval_feedback':feedback},
+                                     object_schema({'query_seed':{'type':'string'}}),self.settings.seed_tokens)['query_seed']
+                            if not isinstance(seed,str) or not seed.strip() or len(seed)>512 or '\n' in seed or not seed_key(seed):raise ProtocolError('Invalid search seed')
+                            event('seed_repair',step=step,seed=seed)
                         if seed_key(seed) in {seed_key(s) for s in attempted}:
                             failure = 'duplicate_seed'; event('rescue_stop', step=step, reason=failure); break
                         attempted.append(seed); total_rounds += 1
@@ -259,7 +306,9 @@ class SequentialRescue:
                         event('retrieval', step=step, round=round_in_step, seed=seed, retrieved_ids=[p.id for p in extra],
                               new_ids=[p.id for p in context if p.id not in previous], sef_enabled=False, context_ids=[p.id for p in context])
                         result = answer(current)
-                        event('attempt', step=step, round=round_in_step, result=result, context_ids=[p.id for p in context])
+                        feedback.append({'query':seed,'new_passage_ids':[p.id for p in context if p.id not in previous],
+                                         'new_passage_count':sum(p.id not in previous for p in context),'answerable':result['answerable']})
+                        event('attempt', step=step, round=round_in_step, result=result, context_ids=working_ids if self.repair_mode else [p.id for p in context])
                     if not result['answerable']:
                         failure = failure or 'rescue_rounds_exhausted'; break
                     history.append({'question': current, 'answer': result['answer'], 'evidence_ids': result['evidence_ids'], 'context_ids': [p.id for p in context]})
