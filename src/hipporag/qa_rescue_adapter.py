@@ -75,9 +75,9 @@ class HippoRescueAdapter:
         return count
 
     def llm(self, messages, schema, budget):
+        kwargs = {} if schema is None else {'response_format': {'type': 'json_schema', 'json_schema': {'name': 'qa_rescue', 'strict': True, 'schema': schema}}}
         result = self.rag.qa_llm.infer(messages, temperature=0, max_tokens=budget,
-            extra_body=component_generation_body(self.config.llm_extra_body, 'QA'),
-            response_format={'type': 'json_schema', 'json_schema': {'name': 'qa_rescue', 'strict': True, 'schema': schema}})
+            extra_body=component_generation_body(self.config.llm_extra_body, 'QA'), **kwargs)
         if not isinstance(result, (tuple, list)) or len(result) < 2: raise ProtocolError('Invalid LLM adapter response')
         return result[0], {**result[1], 'cache_hit': result[2] if len(result) > 2 else False}
 
@@ -99,7 +99,8 @@ class HippoRescueAdapter:
             plan_tokens=cfg.rescue_plan_tokens, answer_tokens=cfg.rescue_answer_tokens,
             seed_tokens=cfg.rescue_seed_tokens)
         result = SequentialRescue(self.llm, self.retrieve, self.token_count, settings, emit,
-                                  planner=self.planner_client).run(solution.question, initial)
+                                  planner=self.planner_client,
+                                  output_protocol=cfg.rescue_output_protocol).run(solution.question, initial)
         result['initial_selection'] = selection
         result['initial_context_ids'] = [p.id for p in initial]
         return result

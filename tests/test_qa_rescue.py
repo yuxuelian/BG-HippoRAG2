@@ -170,7 +170,7 @@ class RescueTests(unittest.TestCase):
 
     def test_adapter_end_to_end_with_fake_services(self):
         from hipporag.utils.misc_utils import QuerySolution
-        config=BaseConfig(sequential_rescue_enabled=True,qa_dense_top_k=0,rescue_dense_top_k=0,
+        config=BaseConfig(sequential_rescue_enabled=True,rescue_output_protocol='json',qa_dense_top_k=0,rescue_dense_top_k=0,
                           qa_tokenizer_url='http://127.0.0.1/tokenize',llm_base_url='http://127.0.0.1/v1',llm_name='fake')
         key=compute_mdhash_id('old',prefix='chunk-');newkey=compute_mdhash_id('new',prefix='chunk-')
         outputs=[{'subquestions':['q1','q2']},answer(),{'query_seed':'bridge seed'},answer('A',[newkey]),answer('B',[newkey]),answer('C',[newkey])]

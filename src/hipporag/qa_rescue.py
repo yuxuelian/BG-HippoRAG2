@@ -107,10 +107,13 @@ class SequentialRescue:
     """
     def __init__(self, llm: Callable, retrieve: Callable, token_count: Callable,
                  settings=RescueSettings(), emit: Callable | None = None,
-                 planner: Callable | None = None, planner_token_count: Callable | None = None):
+                 planner: Callable | None = None, planner_token_count: Callable | None = None,
+                 output_protocol: str = 'json'):
         self.llm = llm; self.retrieve = retrieve; self.token_count = token_count
         self.planner = planner
         self.planner_token_count = planner_token_count
+        if output_protocol not in ('json','lines_v1'):raise ValueError('Unsupported output protocol')
+        self.output_protocol = output_protocol
         self.settings = settings; self.emit = emit or (lambda event: None)
 
     def run(self, question, initial, *, decomposed_questions=None):
@@ -121,6 +124,16 @@ class SequentialRescue:
             item = {'kind': kind, **data}; events.append(item); self.emit(item)
         def ask(kind, system, data, schema, budget):
             if len(calls) >= self.settings.max_calls: raise BudgetExceeded('model_call_budget')
+            line_output = self.output_protocol == 'lines_v1' and kind != 'plan'
+            if line_output:
+                from .line_qa_protocol import ANSWER_INSTRUCTION, SEED_INSTRUCTION
+                if kind == 'seed':
+                    system=system.replace('JSON query_seed only, no reasoning.',SEED_INSTRUCTION)
+                else:
+                    system=system.replace('Return JSON only, no reasoning or explanations.','Return only the required field lines, no reasoning or explanations.')
+                    system=system.replace('If evidence is insufficient or contradictory, answerable=false, answer=null, evidence_ids=[].',
+                                          'If evidence is insufficient, use Answer: Unknown and Answerable: no; a supported No is answerable.')
+                    system+='\n'+ANSWER_INSTRUCTION
             messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
             external_plan = kind == 'plan' and self.planner is not None
             counter = self.planner_token_count if external_plan else self.token_count
@@ -130,14 +143,21 @@ class SequentialRescue:
                 raise BudgetExceeded('planner_input_character_guard')
             if n is not None and (n > self.settings.input_tokens or n + budget > self.settings.context_window):
                 raise BudgetExceeded('context_budget_exhausted')
-            event('request', component=kind, messages=messages, schema=schema, max_tokens=budget, input_tokens=n)
+            transport_schema = None if line_output else schema
+            event('request', component=kind, messages=messages, schema=transport_schema, output_protocol='lines_v1' if line_output else 'json', max_tokens=budget, input_tokens=n)
             caller = self.planner if external_plan else self.llm
-            raw, metadata = caller(messages, schema, budget)
+            raw, metadata = caller(messages, transport_schema, budget)
             calls.append({'component': kind, 'metadata': metadata})
             event('response', component=kind, raw=raw, metadata=metadata)
             if metadata.get('finish_reason') != 'stop': raise ProtocolError(f'{kind} did not finish normally')
             if any(type(metadata.get(k)) is not int or metadata[k] < 0 for k in ('prompt_tokens', 'completion_tokens', 'total_tokens')):
                 raise ProtocolError('Missing or invalid model token usage')
+            if line_output:
+                from .line_qa_protocol import parse_answer, parse_seed, LineProtocolError
+                try:return parse_seed(raw) if kind=='seed' else parse_answer(raw)
+                except LineProtocolError as error:
+                    event('line_protocol_rejected',component=kind,reason=str(error))
+                    raise ProtocolError('Invalid line response: '+str(error)) from error
             try: obj = json.loads(raw)
             except (ValueError, TypeError) as e: raise ProtocolError('Non-JSON model response') from e
             if not isinstance(obj, dict) or set(obj) != set(schema['properties']): raise ProtocolError('Invalid response fields')

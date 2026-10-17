@@ -250,6 +250,7 @@ class BaseConfig:
     qa_context_window: int = 12288
     qa_tokenizer_url: Optional[str] = None  # exact QA model /tokenize endpoint
     rescue_plan_tokens: int = 1000
+    rescue_output_protocol: str = 'lines_v1'  # json remains available for frozen historical runs
     rescue_answer_tokens: int = 1000
     rescue_seed_tokens: int = 300
 
