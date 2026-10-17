@@ -13,7 +13,7 @@ from runner_support import resolve_paths,index_fingerprint,parse_sealed_index_co
 from hipporag import HippoRAG
 from hipporag.utils.config_utils import BaseConfig
 from hipporag.qa_rescue import Passage,merge_passages,select_initial,ProtocolError
-from hipporag.dsrr import DSRR,RescueSettings,object_schema
+from hipporag.dsrr import DSRR,RescueSettings,object_schema,ProtocolError as DSRRProtocolError
 from hipporag.qa_rescue_adapter import HippoRescueAdapter
 from hipporag.question_planner import QuestionPlanner
 from hipporag.thinking_config import component_generation_body
@@ -260,7 +260,7 @@ def main():
     item_errors=(' did not finish normally','Non-JSON model response','Invalid response fields','Invalid answer schema',
                  'Invalid supporting passage IDs','Invalid abstention passage IDs','Invalid failure feedback',
                  'Success cannot have failure type','Invalid resolution','Invalid route','Invalid search seed')
-    if isinstance(e,ProtocolError) and any(s in str(e) for s in item_errors):
+    if isinstance(e,(ProtocolError,DSRRProtocolError)) and any(s in str(e) for s in item_errors):
      print('ITEM_FAILED',a.dataset,condition,qid,repr(e),flush=True)
      return
     raise

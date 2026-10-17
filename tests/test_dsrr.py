@@ -61,7 +61,7 @@ class Tests(unittest.TestCase):
         self.assertEqual(out['answer'],'A');self.assertEqual(out['history'],[])
         self.assertEqual(out['failure_reason'],'failure_feedback_too_long')
     def test_truncated_answer_remains_protocol_failure(self):
-        from hipporag.qa_rescue import ProtocolError
+        from hipporag.dsrr import ProtocolError
         model=Model([{'subquestions':['q1']}])
         def llm(messages,schema,budget):
             if 'subquestions' in schema['properties']:return model(messages,schema,budget)
