@@ -17,10 +17,15 @@ def load(p):return json.loads(p.read_text())
 def atomic(p,x):
  p.parent.mkdir(parents=True,exist_ok=True);t=p.with_suffix('.tmp');t.write_text(json.dumps(x,ensure_ascii=False,indent=2)+'\n');t.replace(p)
 def main():
- ap=argparse.ArgumentParser();ap.add_argument('--limit',type=int,choices=(1,10),required=True);a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument('--limit',type=int,choices=(1,10),required=True);ap.add_argument('--targeted',action='store_true');a=ap.parse_args()
  shared=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text())['model']['generate_llm'];body=component_generation_body(shared['extra_body'],'QA')
  assert shared['chat_model']=='Qwen3.5-9B-AWQ-4bit' and shared['api_base'].startswith('http://127.0.0.1:') and not body['enable_thinking']
+ global OUT
  paths=resolve_paths('hotpotqa');rows=load_runtime_items(paths['queries'],a.limit)
+ if a.targeted:
+  OUT=OWNER/'repair-targeted-v1'
+  chosen={'5ae446175542995ad6573d1f','5a7ef18c55429934daa2fc84','5a8790785542993e715abfac','5a75f0ea5542994ccc91866c','5a8393665542990548d0b1ea'}
+  rows=[r for r in load_runtime_items(paths['queries'],1000) if r['id'] in chosen]
  cfg=parse_sealed_index_config(paths,'hotpotqa',OUT/'recognition-cache')
  cfg.qa_tokenizer_url='http://127.0.0.1:12030/tokenize';cfg.reranker_base_url='http://127.0.0.1:12002/v1';cfg.reranker_model_name='bge-reranker-v2-m3'
  cfg.qa_dense_candidate_top_k=30;cfg.llm_extra_body=body
@@ -69,7 +74,7 @@ def main():
  from hipporag.evaluation.qa_eval import QAExactMatch,QAF1Score
  gold={r['id']:r for r in map(json.loads,(ROOT/'experiment/shared/00_1000_query/hotpotqa.jsonl').read_text().splitlines())}
  items=[load(OUT/'items'/f'{r["id"]}.json') for r in rows];pred=[x['result']['answer'] for x in items];answers=[gold[x['query_id']]['answers'] for x in items]
- summary={'requested':a.limit,'completed':len(items),'failed':0,'wall_seconds_this_invocation':time.monotonic()-start,**QAExactMatch().calculate_metric_scores(answers,pred)[0],**QAF1Score().calculate_metric_scores(answers,pred)[0], 'rescue_rounds':sum(x['result']['rescue_rounds'] for x in items),'calls':sum(len(x['result']['calls']) for x in items),'selection':'hold','runtime_gold':'none'}
+ summary={'requested':len(rows),'completed':len(items),'failed':0,'wall_seconds_this_invocation':time.monotonic()-start,**QAExactMatch().calculate_metric_scores(answers,pred)[0],**QAF1Score().calculate_metric_scores(answers,pred)[0], 'rescue_rounds':sum(x['result']['rescue_rounds'] for x in items),'calls':sum(len(x['result']['calls']) for x in items),'selection':'hold','runtime_gold':'none'}
  atomic(OUT/f'summary-{a.limit}.json',summary)
  with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as f:f.write(f'\n- repair-live-v1 smoke-{a.limit} {len(items)}/{a.limit}; `{OUT/f"summary-{a.limit}.json"}`; local-only online retrieval; hold; evidence metrics pending offline audit.\n')
  print(json.dumps(summary,indent=2),flush=True)
