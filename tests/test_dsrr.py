@@ -35,6 +35,16 @@ class Tests(unittest.TestCase):
         self.assertTrue(any(e['kind']=='contradictory_abstention' and e['discarded_answer']=='no' for e in out['events']))
         self.assertTrue(any(e['kind']=='response' and '"no"' in e['raw'] for e in out['events']))
 
+    def test_verbose_value_goes_to_bounded_fallback(self):
+        model=Model([{'subquestions':['q1']},ans('word '*41,['a']),ans('A',['a'])])
+        out=DSRR(model,lambda *a:self.fail('format is not missing evidence'),lambda m:10).run('Original',[Passage('a','text')])
+        self.assertEqual(out['answer'],'A');self.assertEqual(out['history'],[]);self.assertTrue(out['fallback'])
+        self.assertEqual(out['failure_reason'],'answer_format_invalid')
+        self.assertTrue(any(e['kind']=='answer_format_rejected' for e in out['events']))
+    def test_verbose_fallback_is_unknown_not_truncated(self):
+        model=Model([{'subquestions':['q1']},ans('word '*41,['a']),ans('word '*42,['a'])])
+        out=DSRR(model,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')])
+        self.assertEqual(out['answer'],'Unknown');self.assertEqual(out['history'],[])
     def test_stop_uses_live_fallback(self):
         model=Model([{'subquestions':['q1']},ans(),{'action':'stop','query_seed':'','evidence_ids':[]},ans('A',['a'])])
         out=DSRR(model,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')]);self.assertTrue(out['fallback']);self.assertEqual(out['answer'],'A')

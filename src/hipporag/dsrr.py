@@ -95,6 +95,10 @@ class RescueSettings:
             raise ValueError('Invalid total rescue rounds')
 
 
+class AnswerFormatRejected(ValueError):
+    """Normally finished answer rejected without semantic repair or truncation."""
+
+
 class DSRR:
     """llm(messages, schema, budget)->(text, metadata); retrieve(seed,round)->passages.
 
@@ -177,10 +181,12 @@ class DSRR:
                 # Valid citations may explain insufficiency; never treated as a successful answer.
                 return obj
             value = obj['answer']; ids = obj['evidence_ids']
-            if not isinstance(value, str) or not value.strip() or len(value) > 512 or len(value.split()) > 40 or '\n' in value or '<think' in value.lower():
-                raise ProtocolError('Not a concise final answer')
             if not ids or any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids) or not set(ids) <= {p.id for p in context}:
                 raise ProtocolError('Invalid supporting passage IDs')
+            if not isinstance(value, str) or not value.strip() or len(value) > 512 or len(value.split()) > 40 or '\n' in value or '<think' in value.lower():
+                event('answer_format_rejected', component=component, discarded_answer=value,
+                      evidence_ids=ids, policy='no truncation, no history append, bounded original-question fallback')
+                raise AnswerFormatRejected('answer_format_invalid')
             obj['answer'] = value.strip(); return obj
         failure = None
         try:
@@ -278,6 +284,8 @@ class DSRR:
                 else:
                     return {'answer': history[-1]['answer'], 'completed_sequential': True, 'fallback': False,
                             'context': context, 'history': history, 'events': events, 'calls': calls, 'rescue_rounds': total_rounds}
+        except AnswerFormatRejected as e:
+            failure = str(e); event('format_stop', reason=failure)
         except BudgetExceeded as e:
             failure = str(e); event('budget_stop', reason=failure)
         # Production fallback uses current context, never a frozen gold/baseline answer.
@@ -285,6 +293,8 @@ class DSRR:
             resolved=question;original_current=question
             fallback = answer(question, 'fallback')
             final = fallback['answer'] if fallback['answerable'] else 'Unknown'
+        except AnswerFormatRejected as e:
+            event('fallback_format_stop', reason=str(e)); final = 'Unknown'
         except BudgetExceeded as e:
             event('fallback_budget_stop', reason=str(e)); final = 'Unknown'
         return {'answer': final, 'completed_sequential': False, 'fallback': True, 'failure_reason': failure,

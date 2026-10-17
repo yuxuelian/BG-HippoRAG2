@@ -1,0 +1,6 @@
+# ABL02格式拒绝修复与恢复
+
+用户“处理然后恢复”，rollback9cc89f0。旧运行C001第5题Qwen正常stop但返回41词定义，原strict answer抛ProtocolError导致队列停止。新处理不放宽成功标准/不裁剪：引用及schema仍先校验，正常非简短答案发answer_format_rejected并中止子问题，转原题/全部累计证据单次受限fallback；fallback同样不合规则Unknown，原raw事件保留，失败答案不写历史、不伪称检索缺证据。HTTP/截断/非法引用仍协议停止。
+两项新增模型free测试（长答案fallback、长fallbackUnknown）及原DSRR/QA rescue合计28通过。仅DSRR答案格式处理变更，其余模型/预算/检索/SEF/分解/全局3000外部调用不动。
+原ABL02成功4题及5全局计划保留。新resume_dataset/queue在独立resume路径，原contract不覆盖，执行身份单列resume-execution；result设置严格相同，旧source逐项核验、授权新dsrr hash，旧成功不会经过原会raise分支可复用。已responded相同payload Qwen请求直接读缓存，原第5题不重新调用planner；原failures成功修复后保留到failure-history。
+只C001/C101/C011/C111三集1000，每dataset共享一个read-only索引/workers5，dataset串行。旧四组不核验/不重跑，历史汇总标识保留。直播协议失败停止，不能按success子集宣称全量完成。
