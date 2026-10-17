@@ -29,15 +29,19 @@ Rollback6147740/tag baseline-before-dsrr-comprehensive-repair-20261017。实现�
 
 v6前100回归后台进行中，日志owner/logs/repair-v6-smoke100.log，未产生最终summary前不称通过；不自动进入full。source3f2831d。
 
-## 未完成与后续必须项
+## 2026-10-17后续已执行（详见dsrr-repair-regression-results.md）
 
-- [ ] v6固定100完成后逐题审计，尤其baseline对→错，不能只看均值。
-- [ ] 真实online retrieval固定1/10机制回归（当前seed机制只有model-free测试）。
-- [ ] 原溢出案例用真实tokenizer定向回归，与canonical门禁明确区分。
-- [ ] 按working_context重算证据覆盖，不用累计context掩盖裁剪损失。
-- [ ] 全3000计划静态审计并人工抽检；不自动重分解。
-- [ ] DCD互补/SEF丢gold的离线案例归因，未改配额/阈值，不能声称已修。
-- [ ] 错误协议恢复/基础设施deferred与失败分离，审计总请求usage。
+v7修明确拒答解释规范化后完成同canonical1/10/100。100题direct与chain均EM59/F174.7873，失败0，chain333calls vs100，无净质量收益。真实检索fixed1/10完成但自然检索0；另做原失败5题定向，5/5答对、实际4轮检索、重复seed纠正有激活。真实tokenizer4000压力裁剪3次，28篇证据库保留，答案正确。58单测通过。
+
+下表为此前待办的最新状态，不代表所有研究策略都已验证提高质量：
+
+- [x] v6协议异常修复后v7固定100完成，最终输出与direct逐题一致；不推广质量收益。
+- [x] 真实online fixed1/10完成，另用5定向题覆盖实际检索/seed修复。
+- [x] 原溢出例定向及4000输入预算压力真实tokenizer回归。
+- [x] fixed100及真实/定向各记录累计与final working指标。
+- [x] 全3000静态审计及三集样例复核，修正四步比较冗余误报。
+- [x] DCD配额替换7gain/4loss、SEF16/7loss逐题来源确认，冻结策略而非用测试Gold调阈值。
+- [x] 本轮明确拒答输出恢复，v7生成payload329=207复用+122新HTTP；基础设施deferred队列全面实现仍待独立执行器候选。
 - [ ] selective chain属新策略，未实现，需有证据才设计。
 
 整体selection=hold，尚无质量增益证明；用户要求的“所有问题修复完成”目前未达成，需继续实测而非保证全部根因已消失。此前旧full暂停保持，论文未更新。

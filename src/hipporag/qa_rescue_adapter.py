@@ -100,7 +100,8 @@ class HippoRescueAdapter:
             seed_tokens=cfg.rescue_seed_tokens)
         result = SequentialRescue(self.llm, self.retrieve, self.token_count, settings, emit,
                                   planner=self.planner_client,
-                                  output_protocol=cfg.rescue_output_protocol).run(solution.question, initial)
+                                  output_protocol=cfg.rescue_output_protocol,
+                                  repair_mode=cfg.rescue_repair_mode).run(solution.question, initial)
         result['initial_selection'] = selection
         result['initial_context_ids'] = [p.id for p in initial]
         return result

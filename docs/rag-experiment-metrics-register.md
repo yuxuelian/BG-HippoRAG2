@@ -1024,3 +1024,15 @@ Paper table Panel B and context/prompt-token table contain only this 100-questio
 - line-protocol-repair-v6 smoke-1 1/1 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v6/summary-1.json`; contract 8cf801e5ac006dd5b4a6f56a4ba2e950c72ee5c64c454ffaff93a8562cb45ff1; hold; local-only; Gold offline; fixed-context; no retrieval.
 
 - line-protocol-repair-v6 smoke-10 10/10 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v6/summary-10.json`; contract 8cf801e5ac006dd5b4a6f56a4ba2e950c72ee5c64c454ffaff93a8562cb45ff1; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- repair-live-v1 smoke-1 1/1; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/repair-live-v1/summary-1.json`; local-only online retrieval; hold; evidence metrics pending offline audit.
+
+- repair-live-v1 smoke-10 10/10; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/repair-live-v1/summary-10.json`; local-only online retrieval; hold; evidence metrics pending offline audit.
+
+- line-protocol-repair-v7 smoke-1 1/1 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v7/summary-1.json`; contract 3c4c3426da133b899ed31e91cc1acdc524b1896911f5f0a22a1a74458fce93d8; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- line-protocol-repair-v7 smoke-10 10/10 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v7/summary-10.json`; contract 3c4c3426da133b899ed31e91cc1acdc524b1896911f5f0a22a1a74458fce93d8; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- line-protocol-repair-v7 smoke-100 100/100 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v7/summary-100.json`; contract 3c4c3426da133b899ed31e91cc1acdc524b1896911f5f0a22a1a74458fce93d8; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- repair-live-v1 smoke-10 5/10; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/repair-targeted-v1/summary-10.json`; local-only online retrieval; hold; evidence metrics pending offline audit.

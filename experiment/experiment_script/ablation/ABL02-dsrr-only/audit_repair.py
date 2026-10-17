@@ -13,7 +13,7 @@ def main():
  for x in map(json.loads,(ROOT/'experiment/shared/00_1000_query/hotpotqa.official_gold_evidence.jsonl').read_text().splitlines()):
   g=x.get('gold_evidence') or x['official_evidence'];gold[x['id']]={'chunk-'+hashlib.md5((e['title']+'\n'+e['text']).encode()).hexdigest() for e in g['evidence']}
  report={'working_context':{},'component_evidence_changes':{},'plan_review_samples':{}}
- r=OWNER/'line-protocol-repair-v6'
+ r=OWNER/'line-protocol-repair-v7'
  for arm in ('lines_direct','lines_chain_repaired'):
   values=[]
   for p in (r/arm/'items').glob('*.json'):
@@ -24,7 +24,7 @@ def main():
  requests=[load(p) for p in (r/'requests').glob('*.json')]
  report['http_usage']={'requests':len(requests),'status':dict(Counter(x['status'] for x in requests)),
    'usage':{k:sum(x.get('response',{}).get('usage',{}).get(k,0) for x in requests) for k in ('prompt_tokens','completion_tokens','total_tokens')},
-   'generation_wall_seconds_sum':sum(x.get('seconds',0) for x in requests),'scope':'unique persisted generation requests; excludes tokenization; wall sum not parallel elapsed'}
+   'generation_wall_seconds_sum':sum(x.get('seconds',0) for x in requests),'new_http_requests':sum(not x.get('reused_from') for x in requests),'reused_http_responses':sum(bool(x.get('reused_from')) for x in requests),'scope':'unique logical payloads, explicitly split reused vs new; excludes tokenization; wall sum includes reused original timing, not current elapsed'}
  old=OWNER/'old-dsrr-full/hotpotqa'
  for a,b in [('C001','C101'),('C001','C011'),('C101','C111')]:
   changes=[]
