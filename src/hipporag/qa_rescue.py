@@ -150,6 +150,8 @@ class SequentialRescue:
                     system=system.replace('If evidence is insufficient or contradictory, answerable=false, answer=null, evidence_ids=[].',
                                           'If evidence is insufficient, use Answer: Unknown and Answerable: no; a supported No is answerable.')
                     system+='\n'+ANSWER_INSTRUCTION+' Cite ONLY the short passage labels supplied in this request (p1, p2, ...). Never invent a label.'
+                if self.repair_mode and kind in ('final','fallback'):
+                    system='Answer the question using supplied context. No reasoning or explanations. '+ANSWER_INSTRUCTION
             messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
             external_plan = kind == 'plan' and self.planner is not None
             counter = self.planner_token_count if external_plan else self.token_count
