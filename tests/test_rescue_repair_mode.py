@@ -47,6 +47,13 @@ class Tests(unittest.TestCase):
   out=engine.run('Original',[Passage('a','text')],decomposed_questions=['q1'])
   self.assertEqual(out['answer'],'A');self.assertFalse(out.get('direct_answered',False))
   self.assertTrue(any(e['kind']=='direct_first_abstention' for e in out['events']))
+ def test_protocol_error_uses_one_original_question_fallback(self):
+  bad='Answer: this is deliberately far too long ' + 'word '*45 + '\nAnswerable: yes\nEvidence: p1'
+  yes='Answer: A\nAnswerable: yes\nEvidence: p1'
+  engine=self.engine(iter([bad,yes]),lambda *a:self.fail())
+  out=engine.run('Original',[Passage('a','text')],decomposed_questions=['q1'])
+  self.assertEqual(out['answer'],'A');self.assertTrue(out['fallback']);self.assertIn('Invalid line response',out['failure_reason'])
+  self.assertTrue(any(e['kind']=='protocol_stop' for e in out['events']))
  def test_direct_only_returns_unknown_after_explicit_abstention(self):
   no='Answer: Unknown\nAnswerable: no\nEvidence: none'
   engine=self.engine(iter([no]),lambda *a:self.fail())
