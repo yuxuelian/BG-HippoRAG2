@@ -125,6 +125,14 @@ class SequentialRescue:
         def ask(kind, system, data, schema, budget):
             if len(calls) >= self.settings.max_calls: raise BudgetExceeded('model_call_budget')
             line_output = self.output_protocol == 'lines_v1' and kind != 'plan'
+            citation_aliases = {}
+            if line_output and kind != 'seed':
+                data = dict(data)
+                citation_aliases = {f'p{index+1}':p['passage_id'] for index,p in enumerate(data['context_all'])}
+                reverse = {value:key for key,value in citation_aliases.items()}
+                data['context_all'] = [{**p,'passage_id':reverse[p['passage_id']]} for p in data['context_all']]
+                data['completed_qa'] = [{**h,'evidence_ids':[reverse[i] for i in h['evidence_ids'] if i in reverse],
+                                         'context_ids':[reverse[i] for i in h.get('context_ids',[]) if i in reverse]} for h in data['completed_qa']]
             if line_output:
                 from .line_qa_protocol import ANSWER_INSTRUCTION, SEED_INSTRUCTION
                 if kind == 'seed':
@@ -133,7 +141,7 @@ class SequentialRescue:
                     system=system.replace('Return JSON only, no reasoning or explanations.','Return only the required field lines, no reasoning or explanations.')
                     system=system.replace('If evidence is insufficient or contradictory, answerable=false, answer=null, evidence_ids=[].',
                                           'If evidence is insufficient, use Answer: Unknown and Answerable: no; a supported No is answerable.')
-                    system+='\n'+ANSWER_INSTRUCTION
+                    system+='\n'+ANSWER_INSTRUCTION+' Cite ONLY the short passage labels supplied in this request (p1, p2, ...). Never invent a label.'
             messages = [{'role': 'system', 'content': system}, {'role': 'user', 'content': json.dumps(data, ensure_ascii=False)}]
             external_plan = kind == 'plan' and self.planner is not None
             counter = self.planner_token_count if external_plan else self.token_count
@@ -154,7 +162,13 @@ class SequentialRescue:
                 raise ProtocolError('Missing or invalid model token usage')
             if line_output:
                 from .line_qa_protocol import parse_answer, parse_seed, LineProtocolError
-                try:return parse_seed(raw) if kind=='seed' else parse_answer(raw)
+                try:
+                    if kind=='seed':return parse_seed(raw)
+                    parsed=parse_answer(raw)
+                    if any(i not in citation_aliases for i in parsed['evidence_ids']):
+                        raise LineProtocolError('Unknown citation label')
+                    parsed['evidence_ids']=[citation_aliases[i] for i in parsed['evidence_ids']]
+                    return parsed
                 except LineProtocolError as error:
                     event('line_protocol_rejected',component=kind,reason=str(error))
                     raise ProtocolError('Invalid line response: '+str(error)) from error

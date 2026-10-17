@@ -9,7 +9,7 @@ from hipporag.line_qa_protocol import ANSWER_INSTRUCTION,parse_answer
 from hipporag.thinking_config import component_generation_body
 ROOT=next(p for p in Path(__file__).resolve().parents if (p/'SEF').is_dir())
 OWNER=ROOT/'experiment/experiment_results/ablation/ABL02-dsrr-only'
-OUT=OWNER/'line-protocol-comparison-v1'
+OUT=OWNER/'line-protocol-comparison-v2'
 ARMS=('short_direct','lines_direct','lines_chain')
 def load(p):return json.loads(p.read_text())
 def digest(x):return hashlib.sha256(json.dumps(x,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -74,13 +74,13 @@ def main():
       answer=result['answer']
      else:
       data={'original_question':row['question'],'current_question':row['question'],'completed_qa':[],
-            'context_all':[{'passage_id':p.id,'text':p.text} for p in passages]}
+            'context_all':[{'passage_id':f'p{j+1}' if arm=='lines_direct' else p.id,'text':p.text} for j,p in enumerate(passages)]}
       instruction='Answer the question using supplied context. No reasoning or explanations. '
       instruction+=('Return only Answer: followed by a concise answer, at most 40 words. Use Unknown if evidence is insufficient.' if arm=='short_direct' else ANSWER_INSTRUCTION)
       raw,meta=llm([{'role':'system','content':instruction},{'role':'user','content':json.dumps(data,ensure_ascii=False)}],None,cfg['max_tokens'])
       if arm=='lines_direct':
        obj=parse_answer(raw)
-       if not set(obj['evidence_ids'])<={p.id for p in passages}:raise ValueError('Unknown citation')
+       if not set(obj['evidence_ids'])<={f'p{j+1}' for j in range(len(passages))}:raise ValueError('Unknown citation')
        answer=obj['answer'] if obj['answerable'] else 'Unknown'
       else:
        if not raw.startswith('Answer:') or len(raw.strip().splitlines())!=1:raise ValueError('Malformed short answer')
@@ -110,6 +110,6 @@ def main():
   s['avg_context_characters']=sum(sum(len(p['text']) for p in x['passages']) for x in prepared)/len(prepared)
   summary['arms'][arm]=s
  atomic(OUT/f'summary-{a.limit}.json',summary)
- with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as stream:stream.write(f'\n- line-protocol-comparison-v1 smoke-{a.limit} {a.limit}/{a.limit} all3; `{OUT/f"summary-{a.limit}.json"}`; contract {fp}; hold; local-only; Gold offline; fixed-context; no retrieval.\n')
+ with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as stream:stream.write(f'\n- line-protocol-comparison-v2 smoke-{a.limit} {a.limit}/{a.limit} all3; `{OUT/f"summary-{a.limit}.json"}`; contract {fp}; hold; local-only; Gold offline; fixed-context; no retrieval.\n')
  print(json.dumps(summary,indent=2),flush=True)
 if __name__=='__main__':main()

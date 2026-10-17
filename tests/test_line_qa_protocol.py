@@ -17,8 +17,8 @@ class Tests(unittest.TestCase):
   self.assertEqual(parse_seed('Query: Alpha birthplace'),{'query_seed':'Alpha birthplace'})
  def test_full_offline_chain_no_json_schema(self):
   outputs=iter(['Answer: Unknown\nAnswerable: no\nEvidence: none',
-                'Query: Alpha birthplace','Answer: Paris\nAnswerable: yes\nEvidence: b',
-                'Answer: Paris\nAnswerable: yes\nEvidence: b'])
+                'Query: Alpha birthplace','Answer: Paris\nAnswerable: yes\nEvidence: p2',
+                'Answer: Paris\nAnswerable: yes\nEvidence: p2'])
   requests=[]
   def llm(messages,schema,budget):
    self.assertIsNone(schema);requests.append(messages)
@@ -28,7 +28,7 @@ class Tests(unittest.TestCase):
   self.assertTrue(all('Return JSON' not in x[0]['content'] for x in requests))
  def test_unknown_citation_still_rejected(self):
   def llm(*args):return 'Answer: A\nAnswerable: yes\nEvidence: invented',{'finish_reason':'stop','prompt_tokens':1,'completion_tokens':1,'total_tokens':2}
-  with self.assertRaisesRegex(ProtocolError,'passage IDs'):
+  with self.assertRaisesRegex(ProtocolError,'citation label'):
    SequentialRescue(llm,lambda *a:[],lambda m:10,output_protocol='lines_v1').run('Original',[Passage('a','text')],decomposed_questions=['q1'])
  def test_truncation_not_accepted(self):
   def llm(*args):return 'Answer: A\nAnswerable: yes\nEvidence: a',{'finish_reason':'length','prompt_tokens':1,'completion_tokens':1,'total_tokens':2}
