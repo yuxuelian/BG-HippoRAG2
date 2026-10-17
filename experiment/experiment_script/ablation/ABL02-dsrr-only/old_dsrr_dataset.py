@@ -66,7 +66,7 @@ class PlannerUnavailable(RuntimeError):
 
 def isolated_item_failure(error):
  item_errors=(' did not finish normally','Non-JSON model response','Invalid response fields','Invalid answer schema',
-              'Invalid supporting passage IDs','Invalid abstention passage IDs','Invalid failure feedback','Not a concise final answer','Malformed abstention answer',
+              'Invalid supporting passage IDs','Invalid abstention passage IDs','Invalid failure feedback','Not a concise final answer','Malformed abstention answer','Uncertain previous request; no automatic retry','Uncertain rescue request',
               'Success cannot have failure type','Invalid resolution','Invalid route','Invalid search seed')
  return isinstance(error,PlannerUnavailable) or (isinstance(error,(ProtocolError,DSRRProtocolError)) and any(s in str(error) for s in item_errors))
 
