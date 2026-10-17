@@ -4,3 +4,5 @@
 两项新增模型free测试（长答案fallback、长fallbackUnknown）及原DSRR/QA rescue合计28通过。仅DSRR答案格式处理变更，其余模型/预算/检索/SEF/分解/全局3000外部调用不动。
 原ABL02成功4题及5全局计划保留。新resume_dataset/queue在独立resume路径，原contract不覆盖，执行身份单列resume-execution；result设置严格相同，旧source逐项核验、授权新dsrr hash，旧成功不会经过原会raise分支可复用。已responded相同payload Qwen请求直接读缓存，原第5题不重新调用planner；原failures成功修复后保留到failure-history。
 只C001/C101/C011/C111三集1000，每dataset共享一个read-only索引/workers5，dataset串行。旧四组不核验/不重跑，历史汇总标识保留。直播协议失败停止，不能按success子集宣称全量完成。
+
+恢复后第5题fallback缓存包含重复但有效IDs，新增仅有效引用去重与citation_ids_normalized事件，虚构/未知ID仍报错。29相关测试通过，source5300ee2，授权hash更新，原success4和全局plans复用。第5题已成功Bi-fuel，队列恢复：观察Hotpot C00114success、15planner全局预留；外部3000硬上限未变。无需重做该题DeepSeek/已有QA响应。启动前resume核验的局部变量遮蔽参数错误已修7680c79，错误发生在发调用前。
