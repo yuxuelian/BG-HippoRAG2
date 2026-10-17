@@ -6,7 +6,10 @@ def ans(value=None,ids=None,failure='evidence_missing'):
 class Model:
     def __init__(self,outputs):self.outputs=list(outputs);self.requests=[]
     def __call__(self,m,s,b):
-        self.requests.append(json.loads(m[1]['content']))
+        if 'subquestions' in s['properties']:
+            from hipporag.decomposition_prompt import decomposition_question
+            self.requests.append({'question':decomposition_question(m)})
+        else:self.requests.append(json.loads(m[1]['content']))
         return json.dumps(self.outputs.pop(0)),{'finish_reason':'stop','prompt_tokens':10,'completion_tokens':1,'total_tokens':11}
 class Tests(unittest.TestCase):
     def test_resolved_question_used_by_qa_and_route(self):
