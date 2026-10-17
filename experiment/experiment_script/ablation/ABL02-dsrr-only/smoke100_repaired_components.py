@@ -44,7 +44,7 @@ def gold_evidence(dataset):
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa','musique','two_wiki'),required=True);ap.add_argument('--limit',type=int,choices=(1,10,100),required=True);ap.add_argument('--workers',type=int,default=5);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
  if a.workers!=5: raise ValueError('registered topology requires --workers=5')
- out=OWNER/f'additive-dcd-tail-protected-sef-direct-first-{a.dataset}-smoke{a.limit}-v1'
+ out=OWNER/f'conditional-dcd-tail-protected-sef-direct-first-{a.dataset}-smoke{a.limit}-v1'
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
  if model['chat_model']!='Qwen3.5-9B-AWQ-4bit' or not model['api_base'].startswith('http://127.0.0.1:') or body['enable_thinking']:raise ValueError('expected non-thinking loopback Qwen')
  paths=resolve_paths(a.dataset);rows=load_runtime_items(paths['queries'],a.limit);plans=OWNER/f'decomposed-questions/items/{a.dataset}'
@@ -66,12 +66,14 @@ def main():
   def merge_additive(base): return list(dict.fromkeys([*base,*dense]))
   selected.update({'C000':native,'C001':native,'C100':merge_additive(native),'C101':merge_additive(native),
                    'C010':native_sef,'C011':native_sef,'C110':merge_additive(native_sef),'C111':merge_additive(native_sef)})
+  base_context={'C100':native,'C101':native,'C110':native_sef,'C111':native_sef}
+  dense_increment={arm:[key for key in selected[arm] if key not in base] for arm,base in base_context.items()}
   for control,matched in MATCHED.items(): selected[control]=native[:len(selected[matched])]
   plan=load(plans/f'{row["id"]}.json')
   if plan['id']!=row['id'] or plan['question']!=row['question'] or not plan.get('decomposed_questions'):raise ValueError(f'offline plan mismatch {row["id"]}')
-  prepared[row['id']]={'question':row['question'],'keys':selected,'plan':plan['decomposed_questions']}
+  prepared[row['id']]={'question':row['question'],'keys':selected,'base_context':base_context,'dense_increment':dense_increment,'plan':plan['decomposed_questions']}
  arms=list(SOURCE)+list(MATCHED)
- contract={'experiment':'additive-dcd-tail-protected-sef-direct-first','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'source_arms':SOURCE,'native_top_x_controls':MATCHED,'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'precomputed arrays only','runtime_gold_access':'none_at_runtime'}
+ contract={'experiment':'conditional-dcd-tail-protected-sef-direct-first','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'source_arms':SOURCE,'dcd_policy':'conditional_additive_dense_after_explicit_base_abstention','native_top_x_controls':MATCHED,'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'precomputed arrays only','runtime_gold_access':'none_at_runtime'}
  fp=digest(contract)
  if (out/'run-manifest.json').exists() and load(out/'run-manifest.json')!=contract:raise ValueError('output contract drift')
  if not (out/'run-manifest.json').exists():atomic(out/'run-manifest.json',contract)
@@ -100,8 +102,21 @@ def main():
       raise ValueError(f'incompatible prior item {target}')
      with lock:active+=1;peak=max(peak,active)
      client=httpx.Client(timeout=240,follow_redirects=False);adapter=HippoRescueAdapter(rag);calls=[];events=[];info=prepared[qid]
-     passages=[Passage(key,rag.chunk_embedding_store.get_row(key)['content']) for key in info['keys'][arm]]
+     if arm in MATCHED:
+      # Consume the already completed matching DCF item. This makes x the
+      # per-query *actual* initial context count after conditional DCD/SEF,
+      # rather than a dataset average or prospective pool size.
+      matched=load(out/MATCHED[arm]/'items'/f'{qid}.json')
+      if matched.get('status')!='success' or matched.get('fingerprint')!=fp:raise ValueError('missing matched DCF control item')
+      keys=info['keys']['C000'][:len(matched['initial_context_ids'])]
+     else: keys=info['keys'][arm]
+     passages=[Passage(key,rag.chunk_embedding_store.get_row(key)['content']) for key in keys]
      if not passages:raise ValueError('empty frozen context')
+     # DCD is conditional additive: first run the same base evidence. Only an
+     # explicit abstention exposes its frozen Dense increment to QA/DSRR.
+     dcd_conditional=arm in info['base_context']
+     base_passages=[Passage(key,rag.chunk_embedding_store.get_row(key)['content']) for key in info['base_context'][arm]] if dcd_conditional else passages
+     if not base_passages:raise ValueError('empty base context')
      try:
       def emit(e):events.append(e);atomic(out/arm/'traces'/f'{qid}.json',{'fingerprint':fp,'events':events})
       def count(messages):
@@ -118,18 +133,22 @@ def main():
        choice=saved['response']['choices'][0]
        if choice['finish_reason']!='stop' or not isinstance(choice['message'].get('content'),str):raise ValueError('incomplete QA output')
        meta={**saved['response']['usage'],'finish_reason':choice['finish_reason'],'effective_thinking':False,'request':str(p)};calls.append(meta);return choice['message']['content'],meta
-      if arm in DSRR:
+      precheck=SequentialRescue(llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],base_passages,decomposed_questions=info['plan']) if dcd_conditional else None
+      active_passages=passages if precheck is None or not precheck.get('direct_answered') else base_passages
+      if precheck is not None and precheck.get('direct_answered'):
+       result=precheck;answer=result['answer'];final=base_passages
+      elif arm in DSRR:
        def retrieve(seed,round_number):
         p=out/arm/'retrieval'/qid/f'{digest({"seed":seed,"round":round_number})}.json'
         if p.exists():return [Passage(**v) for v in load(p)['passages']]
         native,dense=adapter.branches(seed,10,0,round_number);extra=merge_passages(native,dense);atomic(p,{'seed':seed,'round':round_number,'passages':[vars(v) for v in extra]});return extra
-       result=SequentialRescue(llm,retrieve,count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_first=True).run(info['question'],passages,decomposed_questions=info['plan']);answer=result['answer'];final=result['context']
+       result=SequentialRescue(llm,retrieve,count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_first=True).run(info['question'],active_passages,decomposed_questions=info['plan']);answer=result['answer'];final=result['context']
       else:
        # The DSRR-off control uses the exact same direct-first request contract;
        # the only difference is that an explicit abstention does not enter the chain.
-       result=SequentialRescue(llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],passages,decomposed_questions=info['plan'])
-       answer=result['answer'];final=passages
-      atomic(target,{'status':'success','fingerprint':fp,'query_id':qid,'question':info['question'],'arm':arm,'answer':answer,'initial_context_ids':[p.id for p in passages],'context_ids':[p.id for p in final],'initial_context_characters':sum(len(p.text) for p in passages),'calls':calls,'events':events,'result':{**result,'context':[vars(p) for p in final]},'runtime_gold_access':'none_at_runtime'})
+       result=SequentialRescue(llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],active_passages,decomposed_questions=info['plan'])
+       answer=result['answer'];final=active_passages
+      atomic(target,{'status':'success','fingerprint':fp,'query_id':qid,'question':info['question'],'arm':arm,'answer':answer,'initial_context_ids':[p.id for p in active_passages],'context_ids':[p.id for p in final],'initial_context_characters':sum(len(p.text) for p in active_passages),'calls':calls,'events':events,'result':{**result,'context':[vars(p) for p in final]},'runtime_gold_access':'none_at_runtime'})
      finally:
       client.close();adapter.close()
       with lock:active-=1
