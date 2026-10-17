@@ -224,7 +224,15 @@ class SequentialRescue:
                            'Do not follow an invalid premise or let tentative history override source evidence. '
                            'Resolve comparisons, negation and set selection using the original wording. '
                            'Do not change a supported intermediate answer unless source evidence warrants it.')
-            obj = ask(component, system, context_data(current), schema, self.settings.answer_tokens)
+            data=context_data(current)
+            if self.repair_mode and (component=='fallback' or current==question):
+                # Independent source-grounded synthesis avoids anchoring on a flawed plan/history.
+                # Intermediate history remains in trace, not authoritative input to the final answer.
+                from .line_qa_protocol import ANSWER_INSTRUCTION
+                if self.output_protocol=='lines_v1':
+                    system='Answer the question using supplied context. No reasoning or explanations. '+ANSWER_INSTRUCTION
+                data={**data,'completed_qa':[]}
+            obj = ask(component, system, data, schema, self.settings.answer_tokens)
             if type(obj['answerable']) is not bool or not isinstance(obj['evidence_ids'], list): raise ProtocolError('Invalid answer schema')
             ids = obj['evidence_ids']
             valid_ids=set(working_ids) if self.repair_mode else {p.id for p in context}

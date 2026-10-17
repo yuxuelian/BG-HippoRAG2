@@ -29,5 +29,6 @@ class Tests(unittest.TestCase):
   self.assertEqual(len(out['context']),2)
   self.assertTrue(any(e['kind']=='context_fit' for e in out['events']))
   self.assertEqual(len(json.loads(self.requests[0][-1]['content'])['context_all']),1)
-  self.assertIn('FINAL synthesis',self.requests[-1][0]['content'])
+  self.assertEqual(json.loads(self.requests[-1][-1]['content'])['completed_qa'],[])
+  self.assertIn('Answer the question using supplied context',self.requests[-1][0]['content'])
 if __name__=='__main__':unittest.main()

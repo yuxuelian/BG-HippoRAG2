@@ -9,7 +9,7 @@ from hipporag.line_qa_protocol import ANSWER_INSTRUCTION,parse_answer
 from hipporag.thinking_config import component_generation_body
 ROOT=next(p for p in Path(__file__).resolve().parents if (p/'SEF').is_dir())
 OWNER=ROOT/'experiment/experiment_results/ablation/ABL02-dsrr-only'
-OUT=OWNER/'line-protocol-repair-v3'
+OUT=OWNER/'line-protocol-repair-v4'
 ARMS=('lines_direct','lines_chain_repaired')
 def load(p):return json.loads(p.read_text())
 def digest(x):return hashlib.sha256(json.dumps(x,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -110,6 +110,6 @@ def main():
   s['avg_context_characters']=sum(sum(len(p['text']) for p in x['passages']) for x in prepared)/len(prepared)
   summary['arms'][arm]=s
  atomic(OUT/f'summary-{a.limit}.json',summary)
- with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as stream:stream.write(f'\n- line-protocol-repair-v3 smoke-{a.limit} {a.limit}/{a.limit} all3; `{OUT/f"summary-{a.limit}.json"}`; contract {fp}; hold; local-only; Gold offline; fixed-context; no retrieval.\n')
+ with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as stream:stream.write(f'\n- line-protocol-repair-v4 smoke-{a.limit} {a.limit}/{a.limit} all3; `{OUT/f"summary-{a.limit}.json"}`; contract {fp}; hold; local-only; Gold offline; fixed-context; no retrieval.\n')
  print(json.dumps(summary,indent=2),flush=True)
 if __name__=='__main__':main()
