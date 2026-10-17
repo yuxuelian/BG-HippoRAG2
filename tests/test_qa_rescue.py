@@ -23,6 +23,14 @@ class FakeLLM:
 
 
 class RescueTests(unittest.TestCase):
+    def test_offline_array_does_not_call_planner(self):
+        qa=FakeLLM([answer('A',['a']),answer('A',['a'])])
+        def forbidden(*args):self.fail('offline old engine must not decompose')
+        out=SequentialRescue(qa,forbidden,lambda m:10,planner=forbidden).run('Original',[Passage('a','text')],decomposed_questions=['q1'])
+        self.assertEqual(out['answer'],'A')
+        self.assertEqual(len(out['calls']),2)
+        self.assertFalse(any(c['component']=='plan' for c in out['calls']))
+
     def test_dense_tail_and_overlap_never_scored(self):
         native = [Passage(str(i), str(i)) for i in range(15)]
         dense = [Passage(str(i), str(i)) for i in (7, 8, 9, 10, 11, 12, 13, 14, 15, 16)]

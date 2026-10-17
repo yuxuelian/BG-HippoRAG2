@@ -109,7 +109,7 @@ class SequentialRescue:
         self.planner_token_count = planner_token_count
         self.settings = settings; self.emit = emit or (lambda event: None)
 
-    def run(self, question, initial):
+    def run(self, question, initial, *, decomposed_questions=None):
         context = merge_passages(initial)
         if not context: raise ValueError('Initial context cannot be empty')
         history = []; events = []; calls = []; total_rounds = 0
@@ -169,7 +169,12 @@ class SequentialRescue:
             obj['answer'] = value.strip(); return obj
         failure = None
         try:
-            plan = ask('plan', 'Decompose the original multi-hop question into 1-4 executable short subquestions. JSON only, no factual answers or reasoning trace. '
+            if decomposed_questions is not None:
+                if not isinstance(decomposed_questions,list):raise ProtocolError('Invalid offline subquestions')
+                event('offline_decomposition', subquestions=decomposed_questions, model_call=False)
+                plan = {'subquestions':decomposed_questions}
+            else:
+                plan = ask('plan', 'Decompose the original multi-hop question into 1-4 executable short subquestions. JSON only, no factual answers or reasoning trace. '
                        'Preserve every entity qualifier, date, work version, comparison direction and target answer type. Never invent an entity or factual answer. '
                        'Resolve dependencies by referencing the answer to a numbered earlier subquestion, not by guessing its value. '
                        'Interpret descriptive noun phrases compositionally as relations/constraints, not as literal names or nicknames unless explicitly marked as such. '
