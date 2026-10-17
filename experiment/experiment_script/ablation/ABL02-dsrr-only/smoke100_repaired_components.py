@@ -24,6 +24,7 @@ from hipporag.llm.openai_gpt import CacheOpenAI
 from hipporag.qa_rescue import Passage, RescueSettings, SequentialRescue, merge_passages
 from hipporag.qa_rescue_adapter import HippoRescueAdapter
 from hipporag.thinking_config import component_generation_body
+from hipporag.utils.config_utils import BaseConfig
 from runner_support import load_runtime_items, parse_sealed_index_config, resolve_paths
 
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "SEF").is_dir())
