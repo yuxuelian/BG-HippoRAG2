@@ -159,10 +159,11 @@ class DSRR:
             schema = object_schema({**answer_schema['properties'], 'evidence_ids': {
                 'type': 'array', 'items': {'type': 'string', 'enum': [p.id for p in context]}},
                 'failure_type': {'type':'string','enum':['none','evidence_missing','entity_ambiguous','question_inconsistent','calculation_needed','conflicting_evidence']},
-                'missing_relation': {'type':'string'}})
+                'missing_relation': {'type':'string','maxLength':96}})
             obj = ask(component, answer_system + ' Return failure_type=none and missing_relation="" on success. '
                       'On failure identify evidence_missing, entity_ambiguous, question_inconsistent, calculation_needed or conflicting_evidence, '
-                      'and a short missing_relation phrase, without reasoning. Distinguish insufficient facts from a mistaken question premise.',
+                      'and missing_relation as a label of at most 8 words and 96 characters (e.g. "adaptation status"), not a sentence. '
+                      'Never explain, debate tense, or repeat evidence. Distinguish insufficient facts from a mistaken question premise.',
                       context_data(current), schema, self.settings.answer_tokens)
             if type(obj['answerable']) is not bool or not isinstance(obj['evidence_ids'], list): raise ProtocolError('Invalid answer schema')
             ids=obj['evidence_ids']
@@ -172,6 +173,9 @@ class DSRR:
                 event('citation_ids_normalized',component=component,original_ids=ids)
                 obj['evidence_ids']=list(dict.fromkeys(ids))
             if obj['failure_type'] not in schema['properties']['failure_type']['enum'] or not isinstance(obj['missing_relation'],str):raise ProtocolError('Invalid failure feedback')
+            if len(obj['missing_relation'])>96 or len(obj['missing_relation'].split())>8:
+                event('failure_feedback_rejected',component=component,discarded_feedback=obj['missing_relation'])
+                raise AnswerFormatRejected('failure_feedback_too_long')
             if obj['answerable'] and obj['failure_type']!='none':raise ProtocolError('Success cannot have failure type')
             if not obj['answerable']:
                 ids = obj['evidence_ids']

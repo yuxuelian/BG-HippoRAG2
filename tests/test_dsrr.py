@@ -50,6 +50,24 @@ class Tests(unittest.TestCase):
         out=DSRR(model,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')])
         self.assertEqual(out['history'][0]['evidence_ids'],['a'])
         self.assertTrue(any(e['kind']=='citation_ids_normalized' for e in out['events']))
+    def test_feedback_label_bounded_in_schema_and_runtime(self):
+        bad=ans();bad['missing_relation']='repeated explanation '*10
+        model=Model([{'subquestions':['q1']},bad,ans('A',['a'])])
+        schemas=[]
+        def llm(messages,schema,budget):
+            schemas.append(schema);return model(messages,schema,budget)
+        out=DSRR(llm,lambda *a:self.fail(),lambda m:10,RescueSettings(answer_tokens=2000)).run('Original',[Passage('a','text')])
+        self.assertEqual(schemas[1]['properties']['missing_relation']['maxLength'],96)
+        self.assertEqual(out['answer'],'A');self.assertEqual(out['history'],[])
+        self.assertEqual(out['failure_reason'],'failure_feedback_too_long')
+    def test_truncated_answer_remains_protocol_failure(self):
+        from hipporag.qa_rescue import ProtocolError
+        model=Model([{'subquestions':['q1']}])
+        def llm(messages,schema,budget):
+            if 'subquestions' in schema['properties']:return model(messages,schema,budget)
+            return '{"answerable":false',{'finish_reason':'length','prompt_tokens':10,'completion_tokens':budget,'total_tokens':10+budget}
+        with self.assertRaisesRegex(ProtocolError,'did not finish normally'):
+            DSRR(llm,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')])
     def test_stop_uses_live_fallback(self):
         model=Model([{'subquestions':['q1']},ans(),{'action':'stop','query_seed':'','evidence_ids':[]},ans('A',['a'])])
         out=DSRR(model,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')]);self.assertTrue(out['fallback']);self.assertEqual(out['answer'],'A')
