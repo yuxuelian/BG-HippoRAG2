@@ -44,7 +44,7 @@ def gold_evidence(dataset):
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa','musique','two_wiki'),required=True);ap.add_argument('--limit',type=int,choices=(1,10,100),required=True);ap.add_argument('--workers',type=int,default=5);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
  if a.workers!=5: raise ValueError('registered topology requires --workers=5')
- out=OWNER/f'additive-dcd-direct-first-{a.dataset}-smoke{a.limit}-v1'
+ out=OWNER/f'additive-dcd-tail-protected-sef-direct-first-{a.dataset}-smoke{a.limit}-v1'
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
  if model['chat_model']!='Qwen3.5-9B-AWQ-4bit' or not model['api_base'].startswith('http://127.0.0.1:') or body['enable_thinking']:raise ValueError('expected non-thinking loopback Qwen')
  paths=resolve_paths(a.dataset);rows=load_runtime_items(paths['queries'],a.limit);plans=OWNER/f'decomposed-questions/items/{a.dataset}'
@@ -58,7 +58,11 @@ def main():
    snapshots[source]=result
   native=snapshots['native20']['final_context_passage_keys']
   dense=[key for key in snapshots['dcd-all']['dense_rerank_top10_passage_keys'][:5] if key not in native]
-  native_sef=snapshots['native20-sef']['final_context_passage_keys']
+  # SEF remains a noise reducer but never removes the first 15 Native ranks.
+  # Its already-frozen threshold-0.2 decision only applies to the tail, so the
+  # quality guard does not use Gold labels or answer outcomes at runtime.
+  sef_accepted=set(snapshots['native20-sef']['final_context_passage_keys'])
+  native_sef=[*native[:15],*[key for key in native[15:] if key in sef_accepted]]
   def merge_additive(base): return list(dict.fromkeys([*base,*dense]))
   selected.update({'C000':native,'C001':native,'C100':merge_additive(native),'C101':merge_additive(native),
                    'C010':native_sef,'C011':native_sef,'C110':merge_additive(native_sef),'C111':merge_additive(native_sef)})
@@ -67,7 +71,7 @@ def main():
   if plan['id']!=row['id'] or plan['question']!=row['question'] or not plan.get('decomposed_questions'):raise ValueError(f'offline plan mismatch {row["id"]}')
   prepared[row['id']]={'question':row['question'],'keys':selected,'plan':plan['decomposed_questions']}
  arms=list(SOURCE)+list(MATCHED)
- contract={'experiment':'additive-dcd-direct-first','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'source_arms':SOURCE,'native_top_x_controls':MATCHED,'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'precomputed arrays only','runtime_gold_access':'none_at_runtime'}
+ contract={'experiment':'additive-dcd-tail-protected-sef-direct-first','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'source_arms':SOURCE,'native_top_x_controls':MATCHED,'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'precomputed arrays only','runtime_gold_access':'none_at_runtime'}
  fp=digest(contract)
  if (out/'run-manifest.json').exists() and load(out/'run-manifest.json')!=contract:raise ValueError('output contract drift')
  if not (out/'run-manifest.json').exists():atomic(out/'run-manifest.json',contract)
