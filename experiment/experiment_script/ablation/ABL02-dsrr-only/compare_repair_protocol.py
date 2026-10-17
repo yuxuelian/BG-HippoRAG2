@@ -9,7 +9,7 @@ from hipporag.line_qa_protocol import ANSWER_INSTRUCTION,parse_answer
 from hipporag.thinking_config import component_generation_body
 ROOT=next(p for p in Path(__file__).resolve().parents if (p/'SEF').is_dir())
 OWNER=ROOT/'experiment/experiment_results/ablation/ABL02-dsrr-only'
-OUT=OWNER/'line-protocol-repair-v6'
+OUT=OWNER/'line-protocol-repair-v7'
 ARMS=('lines_direct','lines_chain_repaired')
 def load(p):return json.loads(p.read_text())
 def digest(x):return hashlib.sha256(json.dumps(x,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -57,9 +57,14 @@ def main():
      if path.exists():
       stored=load(path);assert stored['status']=='responded' and stored['payload']==payload
      else:
-      atomic(path,{'status':'started','payload':payload});start=time.monotonic()
-      r=client.post(cfg['api_base']+'/chat/completions',json=payload)
-      stored={'status':'responded','payload':payload,'http_status':r.status_code,'response':r.json(),'seconds':time.monotonic()-start};atomic(path,stored)
+      prior=OWNER/'line-protocol-repair-v6/requests'/path.name
+      if prior.exists():
+       stored=load(prior);assert stored['status']=='responded' and stored['payload']==payload
+       atomic(path,{**stored,'reused_from':str(prior)})
+      else:
+       atomic(path,{'status':'started','payload':payload});start=time.monotonic()
+       r=client.post(cfg['api_base']+'/chat/completions',json=payload)
+       stored={'status':'responded','payload':payload,'http_status':r.status_code,'response':r.json(),'seconds':time.monotonic()-start};atomic(path,stored)
      assert stored['http_status']==200
      response=stored['response'];choice=response['choices'][0]
      meta={**response['usage'],'finish_reason':choice['finish_reason'],'effective_thinking':False}
@@ -110,6 +115,6 @@ def main():
   s['avg_context_characters']=sum(sum(len(p['text']) for p in x['passages']) for x in prepared)/len(prepared)
   summary['arms'][arm]=s
  atomic(OUT/f'summary-{a.limit}.json',summary)
- with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as stream:stream.write(f'\n- line-protocol-repair-v6 smoke-{a.limit} {a.limit}/{a.limit} all3; `{OUT/f"summary-{a.limit}.json"}`; contract {fp}; hold; local-only; Gold offline; fixed-context; no retrieval.\n')
+ with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as stream:stream.write(f'\n- line-protocol-repair-v7 smoke-{a.limit} {a.limit}/{a.limit} all3; `{OUT/f"summary-{a.limit}.json"}`; contract {fp}; hold; local-only; Gold offline; fixed-context; no retrieval.\n')
  print(json.dumps(summary,indent=2),flush=True)
 if __name__=='__main__':main()

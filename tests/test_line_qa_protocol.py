@@ -9,10 +9,12 @@ class Tests(unittest.TestCase):
  def test_malformed_rejected(self):
   for raw in ('{"answer":"A"}', 'Answer: A\nAnswer: A\nEvidence: a',
               'Answer: A\nAnswerable: yes\nEvidence: none',
-              'Answer: No\nAnswerable: no\nEvidence: a',
               'Answer: A\nAnswerable: yes\nEvidence: a\nExplanation: extra',
               'Answer: <think>A\nAnswerable: yes\nEvidence: a'):
    with self.subTest(raw=raw),self.assertRaises(LineProtocolError):parse_answer(raw)
+ def test_abstention_discards_explanation(self):
+  result=parse_answer('Answer: Unsupported premise explanation\nAnswerable: no\nEvidence: none')
+  self.assertIsNone(result['answer']);self.assertFalse(result['answerable'])
  def test_seed(self):
   self.assertEqual(parse_seed('Query: Alpha birthplace'),{'query_seed':'Alpha birthplace'})
  def test_full_offline_chain_no_json_schema(self):

@@ -35,15 +35,15 @@ def parse_answer(raw):
     if flag not in ('yes', 'no'):
         raise LineProtocolError('Answerable must be yes or no')
     answer = data['Answer']
-    if len(answer) > 512 or len(answer.split()) > 40:
+    if flag == 'yes' and (len(answer) > 512 or len(answer.split()) > 40):
         raise LineProtocolError('Answer is not concise')
     ids = [] if data['Evidence'].casefold() == 'none' else [x.strip() for x in data['Evidence'].split(',')]
     if any(not x or any(c.isspace() for c in x) for x in ids):
         raise LineProtocolError('Invalid evidence field')
     if flag == 'yes' and (answer.casefold() == 'unknown' or not ids):
         raise LineProtocolError('Success requires an answer and evidence')
-    if flag == 'no' and answer.casefold() != 'unknown':
-        raise LineProtocolError('Abstention must be Unknown')
+    # Explicit abstention is authoritative. Never promote stray explanatory text
+    # to an answer; raw transport response remains available in the trace.
     return {'answerable': flag == 'yes', 'answer': answer if flag == 'yes' else None,
             'evidence_ids': list(dict.fromkeys(ids))}
 
