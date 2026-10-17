@@ -1,0 +1,7 @@
+# 旧版队列错误隔离
+
+用户“又中断了 请保证报错不影响队列”。Rollback082a437 tag baseline-before-old-dsrr-queue-isolation-20261017。实际SEF12003 refused，旧service会idle120s卸载再120s自动exit，旧runner仅arm开始ensure后长QA间隔未保活。
+
+修复仅runner/services：每个待执行SEF batch先ensure，缺服务重启owned service；owned idle延长3600s。每题Exception全落盘；safe_one覆盖try之前/cleanup错误；每arm包括评分错误独立arm-error后继续；dataset子进程非零或summary不全controller记录后继续其他dataset，不再因摘要断队列。索引/模型身份preflight仍fail closed本dataset，controller继续其他dataset，不绕过身份检查。服务启动失败当前batch明确失败+5s cooldown而不伪造成功，全batch失败也cooldown不退出。无无限请求retry，失败保留待后续补跑；已有success跳过。
+
+8workers共享单dataset sealed index，旧SequentialRescue engine/模型/预算/检索/SEF阈值不改。source migration明确允许runner及service helper，hash授权更新，旧contract/fingerprint保留。最终status finished_with_errors而非success，缺summary/failed数明确对账。selection hold，不更新论文。

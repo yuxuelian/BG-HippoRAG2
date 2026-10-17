@@ -13,7 +13,7 @@ def ensure_sef(owner,checkpoint):
  if len(memory)<2 or int(memory[1])<1600:raise RuntimeError('Insufficient GPU1 headroom for one SEF service')
  log=owner/'logs/sef-service.log';log.parent.mkdir(parents=True,exist_ok=True)
  with log.open('a') as f:
-  p=subprocess.Popen(['/home/kaibo/miniconda3/envs/flagembedding/bin/python',str(owner/'scripts/sef_service.py'),'--checkpoint',str(checkpoint),'--device','cuda:1','--batch-size','10','--batch-wait-ms','100','--idle-unload-seconds','120'],stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
+  p=subprocess.Popen(['/home/kaibo/miniconda3/envs/flagembedding/bin/python',str(owner/'scripts/sef_service.py'),'--checkpoint',str(checkpoint),'--device','cuda:1','--batch-size','10','--batch-wait-ms','100','--idle-unload-seconds','3600'],stdout=f,stderr=subprocess.STDOUT,start_new_session=True)
  (owner/'logs/sef-service.pid').write_text(str(p.pid))
  for _ in range(30):
   try:

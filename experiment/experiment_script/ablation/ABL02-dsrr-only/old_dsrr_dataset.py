@@ -126,7 +126,7 @@ def main():
   migration=load(OWNER/'WORKERS8_AUTHORIZATION.json')
   if migration['runner_sha256']!=sha(Path(__file__)) or not migration['approved']:raise ValueError('Worker migration unauthorized')
   for rel,h in stored['sources'].items():
-   if sha(ROOT/rel)!=h and not rel.endswith('/old_dsrr_dataset.py'):raise ValueError('Unexpected source change: '+rel)
+   if sha(ROOT/rel)!=h and not rel.endswith(('/old_dsrr_dataset.py','/service_support.py')):raise ValueError('Unexpected source change: '+rel)
   atomic(folder/'workers8-execution.json',{'execution_contract':cp,'workers':a.workers,'at':now(),'retained_fingerprint':digest(stored)})
   cp=stored;fp=digest(cp)
  else:atomic(folder/'contract.json',cp)
@@ -228,26 +228,40 @@ def main():
     print('success',a.dataset,condition,qid,'answer',result['answer'],'rounds',result['rescue_rounds'],flush=True)
    except Exception as e:
     atomic(folder/condition/'failures'/f'{qid}.json',{'status':'failed','fingerprint':fp,'query_id':qid,'error':repr(e),'at':now()})
-    if isolated_item_failure(e):
-     print('ITEM_FAILED',a.dataset,condition,qid,repr(e),flush=True)
-     return
-    raise
+    print('ITEM_FAILED',a.dataset,condition,qid,repr(e),flush=True)
+    return
    finally:
-    client.close();adapter.close()
-    with progress_lock:active-=1
+    try:client.close();adapter.close()
+    finally:
+     with progress_lock:active-=1
+  def safe_one(item,condition):
+   # Includes errors before one's try block and cleanup failures.
+   try:one(item,condition)
+   except Exception as error:
+    atomic(folder/condition/'failures'/f'{item["id"]}.json',{'status':'failed','fingerprint':fp,'query_id':item['id'],'error':repr(error),'at':now()})
+    print('ITEM_BOUNDARY_FAILED',condition,item['id'],repr(error),flush=True)
   try:
    for condition in CONDITIONS:
-    if bits(condition)[1]:ensure_sef(OWNER,CHECKPOINT)
-    with ThreadPoolExecutor(max_workers=a.workers) as ex:
-     for offset in range(0,1000,a.workers):
-      batch=canonical[offset:offset+a.workers]
-      list(ex.map(lambda item:one(item,condition),batch))
-      bad=sum(not result_path(condition,item['id']).exists() for item in batch)
-      consecutive_bad_batches=consecutive_bad_batches+1 if bad==len(batch) else 0
-      if consecutive_bad_batches>=2:raise ProtocolError('Systemic output failures: two full failed batches; stop for repair')
-    score_condition(folder,condition,canonical,fp,a.dataset,result_path,legacy_fp)
-  except Exception as e:
-   atomic(folder/'interrupted.json',{'status':'protocol_failure','error':repr(e),'at':now(),'peak_concurrency':peak});raise
+    try:
+     with ThreadPoolExecutor(max_workers=a.workers) as ex:
+      for offset in range(0,1000,a.workers):
+       batch=canonical[offset:offset+a.workers]
+       if bits(condition)[1] and any(not result_path(condition,item['id']).exists() for item in batch):
+        try:ensure_sef(OWNER,CHECKPOINT)
+        except Exception as error:
+         print('SEF_UNAVAILABLE',condition,repr(error),flush=True)
+         time.sleep(5)
+         for item in batch:
+          if not result_path(condition,item['id']).exists():
+           atomic(folder/condition/'failures'/f'{item["id"]}.json',{'status':'failed','fingerprint':fp,'query_id':item['id'],'error':repr(error),'at':now()})
+         continue
+       list(ex.map(lambda item:safe_one(item,condition),batch))
+       bad=sum(not result_path(condition,item['id']).exists() for item in batch)
+       if bad==len(batch):time.sleep(5)
+     score_condition(folder,condition,canonical,fp,a.dataset,result_path,legacy_fp)
+    except Exception as error:
+     atomic(folder/condition/'arm-error.json',{'status':'arm_error','error':repr(error),'at':now()})
+     print('ARM_ERROR_CONTINUE',condition,repr(error),flush=True)
   finally:runtime_llm.close()
  print('DATASET_COMPLETE',a.dataset,'conditions4','peak_concurrency',peak,flush=True)
 
