@@ -1008,3 +1008,19 @@ Paper table Panel B and context/prompt-token table contain only this 100-questio
 - line-protocol-comparison-v2 smoke-1 1/1 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-comparison-v2/summary-1.json`; contract 9a46676d8a4420f475c4513c8b661c50c7fbd78e01496bcab8a2a03b3f671f5a; hold; local-only; Gold offline; fixed-context; no retrieval.
 
 - line-protocol-comparison-v2 smoke-10 10/10 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-comparison-v2/summary-10.json`; contract 9a46676d8a4420f475c4513c8b661c50c7fbd78e01496bcab8a2a03b3f671f5a; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- line-protocol-repair-v3 smoke-1 1/1 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v3/summary-1.json`; contract 6654db05a5f998671cb31ed7a07fc3cb7212a967be9d46f9087606d632e60f24; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- line-protocol-repair-v3 smoke-10 10/10 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v3/summary-10.json`; contract 6654db05a5f998671cb31ed7a07fc3cb7212a967be9d46f9087606d632e60f24; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- line-protocol-repair-v4 smoke-1 1/1 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v4/summary-1.json`; contract 8b7bb1edd814e0759ccc37bf1d9624c894f741813320208f7aa9109c2afc0bad; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- line-protocol-repair-v4 smoke-10 10/10 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v4/summary-10.json`; contract 8b7bb1edd814e0759ccc37bf1d9624c894f741813320208f7aa9109c2afc0bad; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- line-protocol-repair-v5 smoke-1 1/1 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v5/summary-1.json`; contract d3f27c4ddaef6eab37191adbd260dc69c1b93cc6b9399bb0233f543d52bea90a; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- line-protocol-repair-v5 smoke-10 10/10 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v5/summary-10.json`; contract d3f27c4ddaef6eab37191adbd260dc69c1b93cc6b9399bb0233f543d52bea90a; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- line-protocol-repair-v6 smoke-1 1/1 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v6/summary-1.json`; contract 8cf801e5ac006dd5b4a6f56a4ba2e950c72ee5c64c454ffaff93a8562cb45ff1; hold; local-only; Gold offline; fixed-context; no retrieval.
+
+- line-protocol-repair-v6 smoke-10 10/10 all3; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/line-protocol-repair-v6/summary-10.json`; contract 8cf801e5ac006dd5b4a6f56a4ba2e950c72ee5c64c454ffaff93a8562cb45ff1; hold; local-only; Gold offline; fixed-context; no retrieval.
