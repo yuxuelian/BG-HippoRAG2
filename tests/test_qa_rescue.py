@@ -23,6 +23,20 @@ class FakeLLM:
 
 
 class RescueTests(unittest.TestCase):
+    def test_duplicate_citations_are_sets(self):
+        qa=FakeLLM([answer('A',['a','a']),answer('A',['a'])])
+        out=SequentialRescue(qa,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')],decomposed_questions=['q1'])
+        self.assertEqual(out['history'][0]['evidence_ids'],['a'])
+    def test_abstention_text_discarded(self):
+        qa=FakeLLM([{'answerable':False,'answer':'No','evidence_ids':['a']},{'query_seed':'new fact'},answer('A',['a']),answer('A',['a'])])
+        out=SequentialRescue(qa,lambda *a:[],lambda m:10).run('Original',[Passage('a','text')],decomposed_questions=['q1'])
+        self.assertEqual(out['answer'],'A')
+        self.assertTrue(any(e['kind']=='contradictory_abstention' for e in out['events']))
+    def test_long_answer_fallback_without_truncation(self):
+        qa=FakeLLM([answer('word '*41,['a']),answer('A',['a'])])
+        out=SequentialRescue(qa,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')],decomposed_questions=['q1'])
+        self.assertEqual(out['answer'],'A');self.assertEqual(out['history'],[])
+        self.assertEqual(out['failure_reason'],'answer_format_invalid')
     def test_offline_array_does_not_call_planner(self):
         qa=FakeLLM([answer('A',['a']),answer('A',['a'])])
         def forbidden(*args):self.fail('offline old engine must not decompose')

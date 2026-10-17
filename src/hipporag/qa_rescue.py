@@ -15,6 +15,10 @@ class ProtocolError(ValueError):
     """Invalid model/service response; never disguised as missing evidence."""
 
 
+class AnswerFormatRejected(ValueError):
+    """Reject output, never truncate it or append it to successful history."""
+
+
 class BudgetExceeded(RuntimeError):
     pass
 
@@ -154,16 +158,25 @@ class SequentialRescue:
                 'type': 'array', 'items': {'type': 'string', 'enum': [p.id for p in context]}}})
             obj = ask(component, answer_system, context_data(current), schema, self.settings.answer_tokens)
             if type(obj['answerable']) is not bool or not isinstance(obj['evidence_ids'], list): raise ProtocolError('Invalid answer schema')
+            ids = obj['evidence_ids']
+            if any(not isinstance(i,str) for i in ids) or not set(ids)<={p.id for p in context}:
+                raise ProtocolError('Invalid supporting passage IDs')
+            if len(ids)!=len(set(ids)):
+                event('citation_ids_normalized',component=component,original_ids=ids)
+                obj['evidence_ids']=list(dict.fromkeys(ids))
             if not obj['answerable']:
                 ids = obj['evidence_ids']
-                if obj['answer'] is not None: raise ProtocolError('Malformed abstention answer')
+                if obj['answer'] is not None:
+                    event('contradictory_abstention',component=component,discarded_answer=obj['answer'])
+                    obj['answer']=None
                 if any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids) or not set(ids) <= {p.id for p in context}:
                     raise ProtocolError('Invalid abstention passage IDs')
                 # Valid citations may explain insufficiency; never treated as a successful answer.
                 return obj
             value = obj['answer']; ids = obj['evidence_ids']
             if not isinstance(value, str) or not value.strip() or len(value) > 512 or len(value.split()) > 40 or '\n' in value or '<think' in value.lower():
-                raise ProtocolError('Not a concise final answer')
+                event('answer_format_rejected',component=component,discarded_answer=value)
+                raise AnswerFormatRejected('answer_format_invalid')
             if not ids or any(not isinstance(i, str) for i in ids) or len(set(ids)) != len(ids) or not set(ids) <= {p.id for p in context}:
                 raise ProtocolError('Invalid supporting passage IDs')
             obj['answer'] = value.strip(); return obj
@@ -220,12 +233,16 @@ class SequentialRescue:
                 else:
                     return {'answer': history[-1]['answer'], 'completed_sequential': True, 'fallback': False,
                             'context': context, 'history': history, 'events': events, 'calls': calls, 'rescue_rounds': total_rounds}
+        except AnswerFormatRejected as e:
+            failure=str(e);event('format_stop',reason=failure)
         except BudgetExceeded as e:
             failure = str(e); event('budget_stop', reason=failure)
         # Production fallback uses current context, never a frozen gold/baseline answer.
         try:
             fallback = answer(question, 'fallback')
             final = fallback['answer'] if fallback['answerable'] else 'Unknown'
+        except AnswerFormatRejected as e:
+            event('fallback_format_stop',reason=str(e));final='Unknown'
         except BudgetExceeded as e:
             event('fallback_budget_stop', reason=str(e)); final = 'Unknown'
         return {'answer': final, 'completed_sequential': False, 'fallback': True, 'failure_reason': failure,

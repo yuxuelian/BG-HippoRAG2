@@ -45,7 +45,12 @@ def post_cached(path,url,payload,client):
  if path.exists():
   r=load(path)
   if r.get('request_sha256')!=h:raise ProtocolError('Request hash changed')
-  if r.get('status')!='responded':raise ProtocolError('Uncertain previous request; no automatic retry')
+  if r.get('status')!='responded':
+   if not url.startswith('http://127.0.0.1:'):raise ProtocolError('Uncertain external request; no retry')
+   archive=path.with_suffix('.uncertain-history.json')
+   if archive.exists():raise ProtocolError('Uncertain previous request; no automatic retry')
+   atomic(archive,r);path.unlink()
+   return post_cached(path,url,payload,client)
  else:
   atomic(path,{'status':'started','request_sha256':h,'request':request,'at':now()});start=time.monotonic()
   response=client.post(url,json=payload)
@@ -126,7 +131,8 @@ def main():
   migration=load(OWNER/'WORKERS8_AUTHORIZATION.json')
   if migration['runner_sha256']!=sha(Path(__file__)) or not migration['approved']:raise ValueError('Worker migration unauthorized')
   for rel,h in stored['sources'].items():
-   if sha(ROOT/rel)!=h and not rel.endswith(('/old_dsrr_dataset.py','/service_support.py')):raise ValueError('Unexpected source change: '+rel)
+   if sha(ROOT/rel)!=h and not rel.endswith(('/old_dsrr_dataset.py','/service_support.py','src/hipporag/qa_rescue.py')):raise ValueError('Unexpected source change: '+rel)
+  if migration.get('engine_sha256')!=sha(ROOT/'src/hipporag/qa_rescue.py'):raise ValueError('Repair engine hash unauthorized')
   atomic(folder/'workers8-execution.json',{'execution_contract':cp,'workers':a.workers,'at':now(),'retained_fingerprint':digest(stored)})
   cp=stored;fp=digest(cp)
  else:atomic(folder/'contract.json',cp)
@@ -192,8 +198,10 @@ def main():
      h=digest({'seed':seed,'round':round_number,'dcd':dcd});path=folder/'rescue-requests'/qid/f'{h}.json'
      if path.exists():
       saved=load(path)
-      if saved['status']!='success':raise ProtocolError('Uncertain rescue request')
-      return [Passage(**p) for p in saved['passages']]
+      if saved['status']=='success':return [Passage(**p) for p in saved['passages']]
+      archive=path.with_suffix('.uncertain-history.json')
+      if archive.exists():raise ProtocolError('Uncertain rescue request')
+      atomic(archive,saved);path.unlink()
      atomic(path,{'status':'started','seed':seed,'round':round_number,'dcd':dcd,'sef_enabled':False})
      n,d=adapter.branches(seed,5 if dcd else 10,5 if dcd else 0,round_number)
      extra=merge_passages(n,d)
