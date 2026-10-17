@@ -165,6 +165,12 @@ class DSRR:
                       'and a short missing_relation phrase, without reasoning. Distinguish insufficient facts from a mistaken question premise.',
                       context_data(current), schema, self.settings.answer_tokens)
             if type(obj['answerable']) is not bool or not isinstance(obj['evidence_ids'], list): raise ProtocolError('Invalid answer schema')
+            ids=obj['evidence_ids']
+            if any(not isinstance(i,str) for i in ids) or not set(ids)<={p.id for p in context}:
+                raise ProtocolError('Invalid supporting passage IDs')
+            if len(set(ids))!=len(ids):
+                event('citation_ids_normalized',component=component,original_ids=ids)
+                obj['evidence_ids']=list(dict.fromkeys(ids))
             if obj['failure_type'] not in schema['properties']['failure_type']['enum'] or not isinstance(obj['missing_relation'],str):raise ProtocolError('Invalid failure feedback')
             if obj['answerable'] and obj['failure_type']!='none':raise ProtocolError('Success cannot have failure type')
             if not obj['answerable']:

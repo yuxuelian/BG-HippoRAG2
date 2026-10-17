@@ -45,6 +45,11 @@ class Tests(unittest.TestCase):
         model=Model([{'subquestions':['q1']},ans('word '*41,['a']),ans('word '*42,['a'])])
         out=DSRR(model,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')])
         self.assertEqual(out['answer'],'Unknown');self.assertEqual(out['history'],[])
+    def test_duplicate_valid_citations_normalized(self):
+        model=Model([{'subquestions':['q1']},ans('A',['a','a']),ans('A',['a'])])
+        out=DSRR(model,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')])
+        self.assertEqual(out['history'][0]['evidence_ids'],['a'])
+        self.assertTrue(any(e['kind']=='citation_ids_normalized' for e in out['events']))
     def test_stop_uses_live_fallback(self):
         model=Model([{'subquestions':['q1']},ans(),{'action':'stop','query_seed':'','evidence_ids':[]},ans('A',['a'])])
         out=DSRR(model,lambda *a:self.fail(),lambda m:10).run('Original',[Passage('a','text')]);self.assertTrue(out['fallback']);self.assertEqual(out['answer'],'A')
