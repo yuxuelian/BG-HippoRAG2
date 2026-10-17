@@ -181,6 +181,8 @@ class SequentialRescue:
             transport_schema = None if line_output else schema
             event('request', component=kind, messages=messages, schema=transport_schema, output_protocol='lines_v1' if line_output else 'json', max_tokens=budget, input_tokens=n)
             caller = self.planner if external_plan else self.llm
+            if self.repair_mode and 'context_all' in data:
+                event('working_context',component=kind,passage_ids=list(working_ids),input_tokens=n,output_reserved=budget)
             raw, metadata = caller(messages, transport_schema, budget)
             calls.append({'component': kind, 'metadata': metadata})
             event('response', component=kind, raw=raw, metadata=metadata)
@@ -219,6 +221,10 @@ class SequentialRescue:
             schema = object_schema({**answer_schema['properties'], 'evidence_ids': {
                 'type': 'array', 'items': {'type': 'string', 'enum': [p.id for p in context]}}})
             system=answer_system
+            if component=='read_retry':
+                system += (' Re-read the supplied passages once. A comparison, calculation, negation, '
+                           'or ambiguous auxiliary premise is not automatically missing evidence. '
+                           'Use only facts supported by these passages; do not invent facts to force an answer.')
             if self.repair_mode and (component=='fallback' or current==question):
                 system += (' This is FINAL synthesis of the ORIGINAL question, not the last subquestion. '
                            'Return the requested entity/type, not an intermediate condition or candidate list. '
@@ -286,7 +292,10 @@ class SequentialRescue:
                 for step, current in enumerate(qs + [question]):
                     attempted = []; feedback=[]; seed_repairs=0
                     result = answer(current, 'final' if self.repair_mode and current==question else 'answer')
-                    event('attempt', step=step, round=0, result=result, context_ids=[p.id for p in context])
+                    event('attempt', step=step, round=0, result=result, context_ids=working_ids if self.repair_mode else [p.id for p in context])
+                    if self.repair_mode and not result['answerable'] and current!=question and self.settings.rounds_per_step>0:
+                        result=answer(current,'read_retry')
+                        event('read_retry',step=step,result=result,context_ids=working_ids)
                     for round_in_step in range(1, self.settings.rounds_per_step + 1):
                         if result['answerable']: break
                         if self.settings.rounds_per_question is not None and total_rounds >= self.settings.rounds_per_question:
@@ -295,7 +304,7 @@ class SequentialRescue:
                                    'Use original question, full context and prior successful QA to resolve names/qualifiers. Do not invent an answer. '
                                    'Use newly retrieved information to refine the query, avoid previous seeds. JSON query_seed only, no reasoning.',
                                    {**context_data(current), 'previous_seeds': attempted,
-                                    **({'retrieval_feedback':feedback,'missing_relation':current} if self.repair_mode else {})}, object_schema({'query_seed': {'type': 'string'}}), self.settings.seed_tokens)['query_seed']
+                                    **({'retrieval_feedback':feedback,'unresolved_question':current} if self.repair_mode else {})}, object_schema({'query_seed': {'type': 'string'}}), self.settings.seed_tokens)['query_seed']
                         if not isinstance(seed, str) or not seed.strip() or len(seed) > 512 or '\n' in seed or not seed_key(seed):
                             raise ProtocolError('Invalid search seed')
                         if seed_key(seed) in {seed_key(s) for s in attempted} and self.repair_mode and seed_repairs<1:

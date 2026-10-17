@@ -12,10 +12,22 @@ class Tests(unittest.TestCase):
  def test_duplicate_seed_repaired_once_with_feedback(self):
   no='Answer: Unknown\nAnswerable: no\nEvidence: none';yes='Answer: A\nAnswerable: yes\nEvidence: p1'
   queries=[]
-  engine=self.engine(iter([no,'Query: first',no,'Query: first','Query: second',yes,yes]),lambda q,r:queries.append(q) or [])
+  engine=self.engine(iter([no,no,'Query: first',no,'Query: first','Query: second',yes,yes]),lambda q,r:queries.append(q) or [])
   out=engine.run('Original',[Passage('a','text')],decomposed_questions=['q1'])
   self.assertEqual(queries,['first','second']);self.assertEqual(out['rescue_rounds'],2)
-  self.assertIn('retrieval_feedback',json.loads(self.requests[4][1]['content']))
+  self.assertIn('retrieval_feedback',json.loads(self.requests[5][1]['content']))
+ def test_read_retry_can_avoid_unnecessary_retrieval(self):
+  no='Answer: Unknown\nAnswerable: no\nEvidence: none';yes='Answer: A\nAnswerable: yes\nEvidence: p1'
+  engine=self.engine(iter([no,yes,yes]),lambda *a:self.fail('no retrieval needed'))
+  out=engine.run('Original',[Passage('a','text')],decomposed_questions=['q1'])
+  self.assertEqual(out['rescue_rounds'],0);self.assertEqual(out['answer'],'A')
+  self.assertTrue(any(e['kind']=='read_retry' for e in out['events']))
+ def test_repeated_repair_is_bounded(self):
+  no='Answer: Unknown\nAnswerable: no\nEvidence: none';yes='Answer: A\nAnswerable: yes\nEvidence: p1'
+  queries=[]
+  engine=self.engine(iter([no,no,'Query: same',no,'Query: same','Query: same',yes]),lambda q,r:queries.append(q) or [])
+  out=engine.run('Original',[Passage('a','text')],decomposed_questions=['q1'])
+  self.assertEqual(queries,['same']);self.assertEqual(out['failure_reason'],'duplicate_seed');self.assertTrue(out['fallback'])
  def test_fallback_call_reserved(self):
   no='Answer: Unknown\nAnswerable: no\nEvidence: none';yes='Answer: A\nAnswerable: yes\nEvidence: p1'
   engine=self.engine(iter([no,yes]),lambda *a:self.fail(),RescueSettings(max_calls=2))

@@ -9,14 +9,14 @@ from hipporag.line_qa_protocol import ANSWER_INSTRUCTION,parse_answer
 from hipporag.thinking_config import component_generation_body
 ROOT=next(p for p in Path(__file__).resolve().parents if (p/'SEF').is_dir())
 OWNER=ROOT/'experiment/experiment_results/ablation/ABL02-dsrr-only'
-OUT=OWNER/'line-protocol-repair-v5'
+OUT=OWNER/'line-protocol-repair-v6'
 ARMS=('lines_direct','lines_chain_repaired')
 def load(p):return json.loads(p.read_text())
 def digest(x):return hashlib.sha256(json.dumps(x,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
 def atomic(p,x):
  p.parent.mkdir(parents=True,exist_ok=True);t=p.with_suffix('.tmp');t.write_text(json.dumps(x,ensure_ascii=False,indent=2)+'\n');t.replace(p)
 def main():
- ap=argparse.ArgumentParser();ap.add_argument('--limit',type=int,choices=(1,10),required=True);a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument('--limit',type=int,choices=(1,10,100),required=True);a=ap.parse_args()
  cfg=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text())['model']['generate_llm']
  assert cfg['chat_model']=='Qwen3.5-9B-AWQ-4bit' and cfg['api_base'].startswith('http://127.0.0.1:')
  body=component_generation_body(cfg['extra_body'],'QA');assert not body['enable_thinking']
@@ -110,6 +110,6 @@ def main():
   s['avg_context_characters']=sum(sum(len(p['text']) for p in x['passages']) for x in prepared)/len(prepared)
   summary['arms'][arm]=s
  atomic(OUT/f'summary-{a.limit}.json',summary)
- with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as stream:stream.write(f'\n- line-protocol-repair-v5 smoke-{a.limit} {a.limit}/{a.limit} all3; `{OUT/f"summary-{a.limit}.json"}`; contract {fp}; hold; local-only; Gold offline; fixed-context; no retrieval.\n')
+ with (ROOT/'docs/rag-experiment-metrics-register.md').open('a') as stream:stream.write(f'\n- line-protocol-repair-v6 smoke-{a.limit} {a.limit}/{a.limit} all3; `{OUT/f"summary-{a.limit}.json"}`; contract {fp}; hold; local-only; Gold offline; fixed-context; no retrieval.\n')
  print(json.dumps(summary,indent=2),flush=True)
 if __name__=='__main__':main()
