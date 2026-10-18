@@ -69,7 +69,7 @@ def main():
   base_context={arm:native for arm in ('C010','C011','C100','C101','C110','C111')}
   prepared[row['id']]={'question':row['question'],'keys':selected,'native_top30':native_top30,'base_context':base_context,'plan':projected['decomposed_questions']}
  arms=list(ARMS)
- contract={'experiment':'conditional-dcd-sef-direct-first-gold-blind','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'runtime_projection':str(a.runtime_projection.resolve()),'runtime_projection_sha256':runtime_projection_fingerprint([{k:v for k,v in row.items() if k in RUNTIME_FIELDS} for row in projection[:a.limit]]),'arms':arms,'dcd_policy':'conditional_additive_dense_after_explicit_abstention','sef_policy':'conditional_tail_filter_after_explicit_native_abstention','native_top_x_controls':{'NTX010':'C010','NTX110':'C110','policy':'same per-query initial K; native retrieved to exact K or fail'},'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'gold-blind runtime projection only','runtime_gold_access':'none_at_runtime'}
+ contract={'experiment':'conditional-dcd-sef-direct-first-gold-blind','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'runtime_projection':str(a.runtime_projection.resolve()),'runtime_projection_sha256':runtime_projection_fingerprint([{k:v for k,v in row.items() if k in RUNTIME_FIELDS} for row in projection[:a.limit]]),'arms':arms,'dcd_policy':'conditional_additive_dense_after_explicit_abstention','sef_policy':'conditional_tail_filter_after_explicit_native_abstention','native_top_x_controls':{'NTX010':'C010','NTX110':'C110','policy':'same per-query initial K; native ranking prefix to exact K or fail; IDs intentionally differ under DCD/SEF'},'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'gold-blind runtime projection only','runtime_gold_access':'none_at_runtime'}
  fp=digest(contract)
  if (out/'run-manifest.json').exists() and load(out/'run-manifest.json')!=contract:raise ValueError('output contract drift')
  if not (out/'run-manifest.json').exists():atomic(out/'run-manifest.json',contract)
@@ -100,8 +100,9 @@ def main():
      client=httpx.Client(timeout=240,follow_redirects=False);adapter=HippoRescueAdapter(rag);calls=[];events=[];info=prepared[qid]
      if arm in MATCHED:
       # Consume the already completed matching DCF item. This makes x the
-      # per-query *actual* initial context count after conditional DCD/SEF,
-      # rather than a dataset average or prospective pool size.
+      # per-query *actual* initial context count after conditional DCD/SEF.
+      # The Native Top-x control intentionally uses the Native ranking prefix,
+      # not the DCD/SEF-selected passage identity set.
       matched=load(out/MATCHED[arm]/'items'/f'{qid}.json')
       if matched.get('status')!='success' or matched.get('fingerprint')!=fp:raise ValueError('missing matched DCF control item')
       requested_k=len(matched['initial_context_ids'])

@@ -14,4 +14,5 @@ def test_native_top_x_uses_exact_projected_native_prefix():
     assert "native_top30=info['native_top30']" in SOURCE
     assert "Native Top-x unavailable" in SOURCE
     assert "keys=native_top30[:requested_k]" in SOURCE
+    assert "Native ranking prefix" in SOURCE
     assert "adapter.branches(info['question'],requested_k,0,round_number=0)" not in SOURCE
