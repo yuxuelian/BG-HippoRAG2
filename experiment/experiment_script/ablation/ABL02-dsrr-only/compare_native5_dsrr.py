@@ -45,7 +45,7 @@ def gold_evidence(dataset):
 
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1,100),required=True);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
- out=ROOT/f'experiment/experiment_results/native5-forced-dsrr-20261018-v3/smoke-{a.limit}'
+ out=ROOT/f'experiment/experiment_results/native5-forced-dsrr-20261018-v4/smoke-{a.limit}'
  prefix=OWNER/'conditional-dcd-sef-direct-first-hotpotqa-smoke100-v1'
  SOURCE.clear();SOURCE.update({'C000':'native5','FORCED':'native5'});MATCHED.clear()
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
@@ -146,6 +146,16 @@ def main():
        if saved['http_status']!=200:raise ValueError(f'QA HTTP {saved["http_status"]}')
        choice=saved['response']['choices'][0]
        content=choice['message'].get('content')
+       # Never promote Unknown to a supported answer. Treat this exact
+       # contradictory transport combination as explicit abstention.
+       def conservative_abstention(text):
+        if not isinstance(text,str):return text
+        lines=[line.strip() for line in text.strip().splitlines() if line.strip()]
+        if len(lines)==3 and lines[0].casefold()=='answer: unknown' and lines[1].casefold()=='answerable: yes' and lines[2].startswith('Evidence:'):
+         events.append({'event':'unknown_answer_forced_abstention','raw':text})
+         return 'Answer: Unknown\nAnswerable: no\nEvidence: none'
+        return text
+       content=conservative_abstention(content)
        format_invalid=False
        if choice['finish_reason']=='stop' and isinstance(content,str) and 'Query:' not in instructions:
         try:parse_answer(content)
@@ -164,7 +174,8 @@ def main():
         saved=retry_saved;p=retry_path;choice=saved['response']['choices'][0]
         events.append({'event':'bounded_format_recovery','attempts':1})
         if choice['finish_reason']!='stop' or not isinstance(choice['message'].get('content'),str):raise ValueError('recovery failed; no further retries')
-       meta={**saved['response']['usage'],'finish_reason':choice['finish_reason'],'effective_thinking':False,'request':str(p)};calls.append(meta);return choice['message']['content'],meta
+       final_content=conservative_abstention(choice['message']['content'])
+       meta={**saved['response']['usage'],'finish_reason':choice['finish_reason'],'effective_thinking':False,'request':str(p)};calls.append(meta);return final_content,meta
       precheck=SequentialRescue(llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],base_passages,decomposed_questions=info['plan']) if optional_conditional else None
       active_passages=passages if precheck is None or not precheck.get('direct_answered') else base_passages
       if precheck is not None and precheck.get('direct_answered'):

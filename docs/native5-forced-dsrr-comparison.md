@@ -16,3 +16,6 @@ rollback=f86ad00。v1 smoke1成功；smoke100 C00099成功/1length，FORCED未�
 
 ## v3行协议恢复
 rollback f1bfb97；v2 smoke1强制链fallback输出省略字段名，严格解析停止，未执行100。新v3末尾重申字段label；单次格式恢复同时覆盖length和parse失败，仍最多一次，不宽松接受无标签。重新同固定smoke1/100，新owner-v3，旧请求保留。无Gold调参，无外部请求。
+
+## v4保守拒答
+rollback b982970；v3启动通过、C00077成功后Unknown+yes冲突导致100停止，FORCED未启动。v4精确识别三行Unknown/yes组合，保守映射为Unknown/no/none，原响应完整保留且事件记录，不把无答案提升为支持答案、不读Gold；两组一致生效。改变语义需新smoke1/100，新owner-v4，不混用旧答案。仍最多一次格式恢复。
