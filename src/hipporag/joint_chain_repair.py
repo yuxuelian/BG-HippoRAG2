@@ -37,7 +37,7 @@ def parse_joint_chain_response(raw,n,ids):
     if v['status']=='answered':
         if not all_supported or not isinstance(v['final_answer'],str) or not v['final_answer'].strip() or v['final_answer'].casefold()=='unknown' or len(v['final_answer'].split())>40 or not v['final_evidence_ids'] or v['breakpoint'] is not None:raise JointProtocolError('final answer')
     else:
-        if v['final_answer'] is not None or v['final_evidence_ids']:raise JointProtocolError('unresolved final')
+        if v['final_answer'] is not None:raise JointProtocolError('unresolved final')
         b=v['breakpoint']
         if v['status']=='unresolved':
             if b is not None:raise JointProtocolError('unresolved breakpoint')

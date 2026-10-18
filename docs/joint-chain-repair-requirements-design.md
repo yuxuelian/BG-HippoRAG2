@@ -239,3 +239,6 @@ for judgment_index in range(budget + 1):
 
 ## v2运行协议恢复登记
 lines-v1 smoke1通过，100阶段need_retrieval输出FinalEvidence非空/缺失步骤标supported，严格校验停止。v2允许每轮最多一次错误反馈恢复，原输入及无Gold原响应重写全部行；恢复仍失败停止。最多14次QA判断HTTP/题（7正常+7恢复），总token含失败与恢复。新owner lines-v2，固定smoke1/100重启；旧输出保留。
+
+## v3兼容性澄清
+v2恢复后need_retrieval仍携带有效FinalEvidence，原始请求保留。允许未完成状态保存有效引用（仍验证所有ID）；FinalAnswer必须null，不能晋升成功。prompt仍推荐空引用，解析允许有效中间provenance。此为传输兼容，不改变检索预算/成功判定。新v3重新1/100，不混用旧结果。
