@@ -22,3 +22,6 @@ rollback b982970；v3启动通过、C00077成功后Unknown+yes冲突导致100停
 
 ## v4 smoke100完成
 两arm各100/100、0失败/重复、peak10。EM C00058→FORCED62（+4pp）；Gold Context Recall .885→.94（+5.5pp），FCR .78→.89（+11pp）。calls100→429，token121043→655649，补检索31轮fallback10。成本不含全部fact/embedding，初始检索回放。语义裁判dry-run80新请求（42+38），尚未审批/执行，不能用Token-F1代替主指标，selection hold等待语义审计和full确认。
+
+## v4语义裁判完成
+80/80成功，judge deepseek-flash，workers3，token109100单列不计RAG成本。两组同2题Gold冲突（5ac5632e/5ab997ad），原100正式语义均值留空；共同排除后的98题诊断C000=.812959、FORCED=.863980，+5.1020pp，7胜89平2负；bootstrap10000 seed42 CI[0,+10.7143]pp，不能声称稳定显著。原100 EM58→62/GoldRecall88.5→94/FCR78→89保持。诊断产物semantic-metrics-v2/native5-forced-dsrr-20261018-v4-smoke-100/paired-diagnostic.json，selection hold待冲突复核与full后报告批准。
