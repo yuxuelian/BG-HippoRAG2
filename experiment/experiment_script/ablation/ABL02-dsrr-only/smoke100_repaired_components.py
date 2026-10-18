@@ -44,7 +44,7 @@ def gold_evidence(dataset):
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa','musique','two_wiki'),required=True);ap.add_argument('--limit',type=int,choices=(1,10,100),required=True);ap.add_argument('--workers',type=int,default=5);ap.add_argument('--runtime-projection',type=Path,required=True);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
  if a.workers!=5: raise ValueError('registered topology requires --workers=5')
- out=OWNER/f'conditional-dcd-sef-direct-first-{a.dataset}-smoke{a.limit}-v3'
+ out=OWNER/f'conditional-dcd-sef-direct-first-{a.dataset}-smoke{a.limit}-v4'
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
  if model['chat_model']!='Qwen3.5-9B-AWQ-4bit' or not model['api_base'].startswith('http://127.0.0.1:') or body['enable_thinking']:raise ValueError('expected non-thinking loopback Qwen')
  paths=resolve_paths(a.dataset)
