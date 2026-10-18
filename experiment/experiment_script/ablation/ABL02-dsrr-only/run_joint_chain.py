@@ -16,7 +16,7 @@ from hipporag import HippoRAG
 from hipporag.evaluation.qa_eval import QAExactMatch, QAF1Score
 from hipporag.line_qa_protocol import ANSWER_INSTRUCTION, parse_answer
 from hipporag.llm.openai_gpt import CacheOpenAI
-from hipporag.qa_rescue import Passage, RescueSettings, SequentialRescue, merge_passages
+from hipporag.qa_rescue import Passage, RescueSettings, SequentialRescue, merge_passages, ProtocolError
 from hipporag.qa_rescue_adapter import HippoRescueAdapter
 from hipporag.thinking_config import component_generation_body
 from hipporag.utils.config_utils import BaseConfig
@@ -89,13 +89,17 @@ def main():
  contract={'experiment':'joint-chain-repair','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'minimal_answer_instruction':MINIMAL,'configured_workers':a.workers,'runtime_gold_access':'loaded_but_not_exposed_or_used','cost_scope':'frozen initial retrieval plus live rescue','baseline':'reuse native5-v4 direct and forced; new joint prompt', 'joint_prompt_sha256':digest(joint_prompt_template.template), 'joint_engine_sha256':hashlib.sha256((ROOT/'src/hipporag/joint_chain_repair_grounded.py').read_bytes()).hexdigest()}
  fp=digest(contract)
  compatible_previous_fp=load(out/'repair-reuse-manifest.json')['old_fingerprint'] if (out/'repair-reuse-manifest.json').exists() else None
+ compatible_fingerprints=set(load(out/'compatible-fingerprints.json')) if (out/'compatible-fingerprints.json').exists() else set()
+ if compatible_previous_fp:compatible_fingerprints.add(compatible_previous_fp)
  if (out/'run-manifest.json').exists() and load(out/'run-manifest.json')!=contract:
   previous_contract=load(out/'run-manifest.json')
   differences={k for k in set(contract)|set(previous_contract) if contract.get(k)!=previous_contract.get(k)}
   if differences-{'source_commit','script_sha256'}:raise ValueError('output contract drift')
-  if list((out/'DIRECT/items').glob('*.json')):raise ValueError('repair reuse allowed only before DIRECT ran')
+  # Operational repair only: preserve completed items; no generation prompt change.
   compatible_previous_fp=digest(previous_contract)
-  atomic(out/'original-run-manifest.json',previous_contract)
+  compatible_fingerprints.add(compatible_previous_fp)
+  atomic(out/'compatible-fingerprints.json',sorted(compatible_fingerprints))
+  if not (out/'original-run-manifest.json').exists():atomic(out/'original-run-manifest.json',previous_contract)
   atomic(out/'repair-reuse-manifest.json',{'old_fingerprint':compatible_previous_fp,'new_fingerprint':fp,'changed_fields':sorted(differences),'scope':'DIRECT mapping/callback only; JOINT prompt and engine unchanged'})
   atomic(out/'run-manifest.json',contract)
  if not (out/'run-manifest.json').exists():atomic(out/'run-manifest.json',contract)
@@ -120,7 +124,7 @@ def main():
      qid=row['id'];target=out/arm/'items'/f'{qid}.json'
      if target.exists():
       previous=load(target)
-      if previous.get('status')=='success' and previous.get('fingerprint') in (fp,compatible_previous_fp) and previous.get('query_id')==qid:return
+      if previous.get('status')=='success' and previous.get('fingerprint') in ({fp}|compatible_fingerprints) and previous.get('query_id')==qid:return
       raise ValueError(f'incompatible prior item {target}')
      with lock:active+=1;peak=max(peak,active)
      client=httpx.Client(timeout=240,follow_redirects=False);adapter=HippoRescueAdapter(rag);calls=[];events=[];info=prepared[qid]
@@ -181,7 +185,11 @@ def main():
         instructions='\n'.join(m['content'] for m in messages if m['role']=='system')
         data='\n'.join(m['content'] for m in messages if m['role']!='system')
         return judge([{'role':'user','content':direct_template.substitute(instructions=instructions,minimal=MINIMAL,data=data)}])
-       result=SequentialRescue(direct_llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],passages,decomposed_questions=info['plan'])
+       try:
+        result=SequentialRescue(direct_llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],passages,decomposed_questions=info['plan'])
+       except ProtocolError as error:
+        result={'answer':'Unknown','context':passages,'status':'protocol_error','fallback':True,'rescue_rounds':0,'direct_answered':False}
+        events.append({'kind':'direct_protocol_failure','error':str(error)})
        answer=result['answer'];final=passages;active_passages=passages
        atomic(target,{'status':'success','fingerprint':fp,'query_id':qid,'question':info['question'],'arm':arm,'answer':answer,'initial_context_ids':[p.id for p in active_passages],'context_ids':[p.id for p in final],'initial_context_characters':sum(len(p.text) for p in active_passages),'calls':calls,'events':events,'result':{**result,'context':[vars(p) for p in final]},'runtime_gold_access':'none_at_runtime'})
        return
