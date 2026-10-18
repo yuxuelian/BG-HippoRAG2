@@ -1,5 +1,6 @@
 """Independent joint-chain repair; no legacy fallback or Gold inputs."""
 import json
+import re
 from string import Template
 from .qa_rescue import merge_passages, seed_key
 
@@ -64,9 +65,15 @@ class GroundedJointChainRepairRunner:
         budget=len(sub_queries)+2;attempts=[];tried=set();calls=0;reintegrations=0
         for index in range(budget+1):
             aliases={f'p{i+1}':p for i,p in enumerate(contexts)}
-            data={'query':query,'sub_queries':sub_queries,'contexts':[{'id':k,'text':p.text} for k,p in aliases.items()],'retrieval_attempts':attempts,'previous_seeds':[a['seed'] for a in attempts],'retrieval_budget_remaining':budget-index}
+            spans={}
+            for alias,p in aliases.items():
+                pieces=[x for x in re.split(r'(?<=[.!?])\s+|\n+',p.text) if x.strip()]
+                for j,text in enumerate(pieces,1):spans[f'{alias}s{j}']={'id':alias,'quote':text}
+            data={'query':query,'sub_queries':sub_queries,'contexts':[{'id':k,'text':p.text} for k,p in aliases.items()],'retrieval_attempts':attempts,'evidence_spans':spans,'previous_seeds':[a['seed'] for a in attempts],'retrieval_budget_remaining':budget-index}
             extra_template=Template('$base\nNEW REQUIRED SCHEMA OVERRIDES EXAMPLES ABOVE: Each Step object MUST additionally have evidence_quotes: [{"id":"p1","quote":"exact short original text"}]. Copy literal substrings from cited passage, not paraphrases. Supported steps require quotes covering the subject and relation; father is NOT mother. For missing/blocked steps use evidence_quotes:[]. Breakpoint additionally MUST include known_fact (short confirmed fact, empty string if none). Long retrieval_seed must contain at least 8 words: known subject, relationship qualifiers, missing target, temporal constraints. Do not pad with guessed facts. Never repeat previous_seeds. For comparison/intersection/type contradiction with sufficient facts use Status:"reintegrate", breakpoint describing the contradiction, not retrieval. Reintegrate has null FinalAnswer. Actual number of Step lines: $n; labels: $labels. FinalAnswer is LAST. Example supported Step: {"status":"supported","answer":"Ada","evidence_ids":["p1"],"evidence_quotes":[{"id":"p1","quote":"X was directed by Ada"}]}. Example breakpoint: {"step_id":2,"reason":"missing_attribute","known_fact":"film X directed by Ada, p1","missing_fact":"Ada birthplace","retrieval_seed":"Ada director of film X birthplace town and country biography"}.')
             rendered=extra_template.substitute(base=prompt_template.substitute(input_json=json.dumps(data,ensure_ascii=False)),n=len(sub_queries),labels=', '.join('Step '+str(i+1) for i in range(len(sub_queries))))
+            span_template=Template('$original\nAUTHORITATIVE QUOTATION FORMAT: Do NOT copy or type quotes. In each Step evidence_quotes output a list of span IDs from evidence_spans, e.g. ["p1s1"]. The program resolves them to original wording. evidence_ids are still passage IDs p1 etc. Step.status ONLY supported/missing/blocked/conflict. For numerical comparison/intersection provide the supported conclusion as Step answer, not status reintegrate. Only GLOBAL Status may use reintegrate, with null FinalAnswer. Never output ellipsis or altered quotations. All Step answers precede final short answer.')
+            rendered=span_template.substitute(original=rendered)
             def evaluate(text):
                 nonlocal calls
                 last_error=None
@@ -82,8 +89,11 @@ class GroundedJointChainRepairRunner:
                             quotes=st['evidence_quotes']
                             if not isinstance(quotes,list):raise JointProtocolError('quotes type')
                             if st['status']=='supported' and not quotes:raise JointProtocolError('missing verbatim support')
-                            for q in quotes:
-                                if not isinstance(q,dict) or set(q)!={'id','quote'} or q['id'] not in st['evidence_ids'] or not isinstance(q['quote'],str) or not q['quote'].strip() or ' '.join(q['quote'].split()) not in ' '.join(aliases[q['id']].text.split()):raise JointProtocolError('quote not literal cited text')
+                            resolved=[]
+                            for span_id in quotes:
+                                if not isinstance(span_id,str) or span_id not in spans or spans[span_id]['id'] not in st['evidence_ids']:raise JointProtocolError('unknown or mismatched span ID')
+                                resolved.append({**spans[span_id],'span_id':span_id})
+                            st['evidence_quotes']=resolved
                         self.emit({'kind':'joint_response','round':index,'result':v,'usage':usage});return v
                     except (ValueError,TypeError,KeyError) as err:last_error=err;self.emit({'kind':'protocol_recovery' if not recovery else 'protocol_failure','error':str(err),'raw':raw})
                 return None

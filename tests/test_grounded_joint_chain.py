@@ -4,7 +4,7 @@ from hipporag.qa_rescue import Passage
 from hipporag.joint_chain_repair_grounded import GroundedJointChainRepairRunner,parse_joint_chain_response
 
 def result(status='answered'):
- step={'status':'supported','answer':'Ada','evidence_ids':['p1'],'evidence_quotes':[{'id':'p1','quote':'X directed by Ada'}]}
+ step={'status':'supported','answer':'Ada','evidence_ids':['p1'],'evidence_quotes':['p1s1']}
  if status!='answered':step={'status':'missing','answer':None,'evidence_ids':[],'evidence_quotes':[]}
  bp=None if status=='answered' else {'step_id':1,'reason':'missing','known_fact':'','missing_fact':'director','retrieval_seed':'film X director identity biography original production credits related work'}
  return '\n'.join(['Step 1: '+json.dumps(step),'Status: '+json.dumps(status),'Breakpoint: '+json.dumps(bp),'FinalEvidence: '+json.dumps(['p1'] if status=='answered' else []),'FinalAnswer: '+json.dumps('Ada' if status=='answered' else None)])
@@ -21,7 +21,7 @@ def test_three_unseen_contexts():
  r=GroundedJointChainRepairRunner(judge,retrieve).run('q',['s'],initial());assert len(r['context'])==8
 
 def test_nonliteral_quote_rejected():
- raw=result().replace('X directed by Ada','invented quote')
+ raw=result().replace('p1s1','p999s1')
  r=GroundedJointChainRepairRunner(lambda _:(raw,{}),lambda *_:[]).run('q',['s'],initial());assert r['status']=='protocol_error'
 
 def test_whitespace_equivalent_quote():
