@@ -19,3 +19,6 @@ rollback f1bfb97；v2 smoke1强制链fallback输出省略字段名，严格解�
 
 ## v4保守拒答
 rollback b982970；v3启动通过、C00077成功后Unknown+yes冲突导致100停止，FORCED未启动。v4精确识别三行Unknown/yes组合，保守映射为Unknown/no/none，原响应完整保留且事件记录，不把无答案提升为支持答案、不读Gold；两组一致生效。改变语义需新smoke1/100，新owner-v4，不混用旧答案。仍最多一次格式恢复。
+
+## v4 smoke100完成
+两arm各100/100、0失败/重复、peak10。EM C00058→FORCED62（+4pp）；Gold Context Recall .885→.94（+5.5pp），FCR .78→.89（+11pp）。calls100→429，token121043→655649，补检索31轮fallback10。成本不含全部fact/embedding，初始检索回放。语义裁判dry-run80新请求（42+38），尚未审批/执行，不能用Token-F1代替主指标，selection hold等待语义审计和full确认。
