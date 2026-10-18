@@ -1,0 +1,33 @@
+# DSRR A–D token优化计划
+
+## 授权与冻结
+
+用户goal ea1212c8-e126-43bb-a64e-30bcd520bfa7：逐项实施A–D、每项smoke100、比较语义得分及直接QA、最终成本报告，直接QA及既有语义评分只读复用。rollback84072e6。其他会话task_plan/progress/findings/.pi修改不触碰。
+
+## 固定比较
+
+HotpotQA canonical前100，Native5固定同v4，Qwen服务与engine/预算不变，SEF/DCD关，强制DSRR。直接QA唯一基线=experiment/experiment_results/native5-forced-dsrr-20261018-v4/smoke-100/C000，baseline语义=semantic-metrics-v2/native5-forced-dsrr-20261018-v4-smoke-100/C000；原强制链作为质量与成本champion。100题EM不改；语义共同排除已知冲突2题的98题诊断分，新增冲突时统一比较集且不覆盖原评分。原强制语义86.397959%，EM62%，token655649；direct语义81.295918%，EM58%，token121043。
+
+## 串行候选
+
+A 紧凑输入：删重复协议、紧凑JSON，保留全部问题/证据/历史/约束；只减少文本冗余。
+B 在已通过质量保护的champion上，seed输入压缩为原问题/未解子问题/历史实体绑定/检索反馈/已试seed，避免全段落重复。回答输入不删。
+C 子问题按需工作集：完整证据库不删；保留前序引用、新检索与当前问题相关原文，无法回答时回全库有界读取；必须记录实际visible IDs，防止累计覆盖冒充可见覆盖。
+D 最终整合使用短历史及其引用的原始支持段落，无法支持时回全库，不能仅子答案替代证据。
+
+每项独立source freeze→固定item1启动→固定100→离线审计及语义裁判→promote/hold/reject。不得静默将四项合并。质量退化先查实现，不根据Gold调路由/阈值；只有实际节省且保住原强制链收益的候选才累积到下一个。保留失败版本。若质量不支持则报告拒绝，不伪称保证。
+
+## 执行和成本
+
+每arm单Hotpot只读index/10query workers，arms串行；每题原子成功文件恢复。各候选新owner，旧baseline完全只读。外部裁判公共evaluation/semantic_evaluate.py，user prompt_template、3并发、逐题原子写及响应恢复；EM1不调用，baseline评分不重复。外部新调用在每批>20前申请明确预算批准（最多每候选100，4项合计400，重试0，失败不自动扩充）；此次goal并未明确批准具体外部400调用，因此先实现/启动本地可独立工作，在首次外部调用前取得审批。
+
+最终表：EM、语义平均/配对差与CI、初始/最终工作Gold Recall、完整链、调用、真实输入/输出/总token、相对direct倍数及相对原强制节省、回退/错误/并发。judge usage单列不纳入RAG；fact/embedding缺失须明说。比较同样98题语义且100题资源。每项追加ledger/register，不提交runtime输出。
+
+## 完成清单
+
+- [x] 计划与冻结baseline
+- [ ] A实现、smoke1/100、裁判与审计
+- [ ] B实现、smoke1/100、裁判与审计
+- [ ] C实现、smoke1/100、裁判与审计
+- [ ] D实现、smoke1/100、裁判与审计
+- [ ] 最终优化报告及逐要求复核
