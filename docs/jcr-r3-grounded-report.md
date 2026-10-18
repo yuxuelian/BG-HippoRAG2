@@ -40,3 +40,11 @@ R3 token398633比旧强制655649少39.20%，但比direct多3.29倍；其质量�
 ## 验证与产物
 
 5项针对性测试通过：引文schema、真实quote单次成功、未见3篇增长、非原文拒绝、空白规范；旧11项测试继续保留。机器trace位于experiment/experiment_results/joint-chain-repair-R3-20261018-v4/smoke-100；语义位于semantic-metrics-v2/joint-chain-repair-R3-20261018-v4-smoke-100。100题真实对比已完成，协议/质量验收未达标；后续新候选须固定前缀重新验证，不自动full。
+
+## v5统一schema最终补充
+
+修复提示词旧fewshot冲突，freeze71e5d2e，重新固定1/100+裁判完成。100条保存，无缺失，75answered/22protocol_error/3duplicate_seed。EM52 vsdirect58；共同98语义70.9184 vsdirect81.2959（-10.3775pp）；token349686/calls162/24次补检索/FCR90%。24次补检索逐次验证严格新增3条、累计5+3t，253个supported引文在解析器内原文匹配通过。无reintegrate实际触发，路径实现不能冒充模型识别成功。
+
+比v4语义显著恢复但仍低于direct。22协议错误中16原文不匹配、5状态、1JSON。已经排除双schema和空白实现缺陷；进一步允许语义改写而非原文会违背本轮原文依据要求，因此不继续放宽。长seed和新增3条不保证证据关系正确。最终selection reject/notpromote，不full，旧质量champion保留。这是完整实际对比后的负结果，不能声称成功保质。
+
+v5产物路径将上面的v4替换v5，另有mechanism-audit.json；语义公共owner同v5。新模块不覆盖旧DSRR或R2。后续若采用“选原文句子编号→程序回填原文”减少抄写错误，需新的明确输出协议和候选验证，不在本轮偷偷改变用户要求。

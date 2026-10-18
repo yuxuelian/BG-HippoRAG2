@@ -30,3 +30,6 @@ New whole-chain lines mode, Native5+iterativeNative3, n+2budget. Same100 Hotpot,
 
 ## JCR R1/R2改进评估
 R1 02c0be7 / R2 25dcb67，Hotpot100每项完整，direct/旧judge复用。共同96语义R1 83.8542/R2 85.4167 vsdirect81.4271；EM57/57，token230534/243125。R2 hold不推广，细节docs/jcr-r1-r2-comparison.md。
+
+## JCR R3 grounded/unseenTop3
+rollback28f2e78，最终71e5d2e，全部需求机制独立实现（quotes/长seed/knownmissing/+3/reintegrate统一恢复）；v5固定100，24次严格+3审计，EM52/语义70.9184vsdirect81.2959共同98/token349686，protocol22。reject不晋升，旧baseline/裁判复用，不full。schema/空白/fewshot修复与无效费用留痕见docs/jcr-r3-grounded-report.md。
