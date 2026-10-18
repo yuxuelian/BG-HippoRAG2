@@ -24,3 +24,6 @@
 ## DSRR token A–D / goal8489b487
 
 Rollback84072e6，候选A7e439ca/B7146de8/Ce82ed38/Db4857a7，全部same Hotpot prefix100、Native5、10workers、direct与judge baseline只读复用；100/100四项。A reject，B/C/D hold，原champion不变。D保平均语义省2.97%但EM-1pp，不宣称严格保质；B省11.92%但语义-.52pp/EM-2。详见docs/dsrr-token-optimization-report.md及ignored audit路径。无full、runtime产物不提交。
+
+## JCR independent / 3294ae2
+New whole-chain lines mode, Native5+iterativeNative3, n+2budget. Same100 Hotpot, direct/old results read-only reused. EM58, common96 semantic82.2917 vsdirect81.4271/legacy87.6771. Token229420 (-65.01%vslegacy), but protocol_error4/duplicate_seed7 and legacyqualityloss: hold/notpromoted, nofull. Report docs/jcr-smoke100-report.md. Oldchampion unchanged; Gold untouched.

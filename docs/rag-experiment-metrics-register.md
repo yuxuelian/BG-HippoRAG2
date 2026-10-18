@@ -1072,3 +1072,7 @@ Paper table Panel B and context/prompt-token table contain only this 100-questio
 | 2026-10-18 | dsrr-token-opt-D | smoke-1 | 1/1 FORCED | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-D-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-D-20261018-v1/smoke-1 | frozen owner/scripts | completed; semantic audited; hold |
 
 | 2026-10-18 | dsrr-token-opt-D | smoke-100 | 100/100 FORCED | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-D-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-D-20261018-v1/smoke-100 | frozen owner/scripts | completed; semantic audited; hold |
+
+| 2026-10-18 | JCR-lines-v4 | smoke-1 | 1/1 files; inspect protocol status | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-lines-20261018-v4/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-lines-20261018-v4/smoke-1 | 3294ae2 | hold; 100stage protocol_error4/duplicate_seed7; semantic reviewed |
+
+| 2026-10-18 | JCR-lines-v4 | smoke-100 | 100/100 files; inspect protocol status | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-lines-20261018-v4/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-lines-20261018-v4/smoke-100 | 3294ae2 | hold; 100stage protocol_error4/duplicate_seed7; semantic reviewed |
