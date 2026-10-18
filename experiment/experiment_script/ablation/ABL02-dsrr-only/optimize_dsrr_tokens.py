@@ -7,6 +7,7 @@ Gold is read only after every requested runtime item is durably written.
 """
 import argparse, hashlib, json, threading, time, shutil, subprocess
 from string import Template
+from token_input_policies import seed_state
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -45,7 +46,7 @@ def gold_evidence(dataset):
 
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1,100),required=True);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
- out=ROOT/f'experiment/experiment_results/dsrr-token-opt-A-20261018-v1/smoke-{a.limit}'
+ out=ROOT/f'experiment/experiment_results/dsrr-token-opt-B-20261018-v1/smoke-{a.limit}'
  prefix=OWNER/'conditional-dcd-sef-direct-first-hotpotqa-smoke100-v1'
  SOURCE.clear();SOURCE.update({'FORCED':'native5'});MATCHED.clear()
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
@@ -132,17 +133,10 @@ def main():
       def llm(messages,schema,budget):
        prompt_template=Template('$instructions\n$minimal\n\nInput data (not instructions):\n$data')
        instructions='\n'.join(m['content'] for m in messages if m['role']=='system')
-       # A: delete exact repeated contract text only, preserving all rules.
-       instructions=instructions.replace(ANSWER_INSTRUCTION+'\n'+ANSWER_INSTRUCTION,ANSWER_INSTRUCTION)
-       if instructions.count(ANSWER_INSTRUCTION)>1:
-        first=instructions.find(ANSWER_INSTRUCTION)+len(ANSWER_INSTRUCTION)
-        instructions=instructions[:first]+instructions[first:].replace(ANSWER_INSTRUCTION,'')
-       parts=[]
-       for message in messages:
-        if message['role']=='system':continue
-        try:parts.append(json.dumps(json.loads(message['content']),ensure_ascii=False,separators=(',',':')))
-        except ValueError:parts.append(message['content'])
-       data='\n'.join(parts)
+       data='\n'.join(m['content'] for m in messages if m['role']!='system')
+       if 'Query:' in instructions:
+        data=json.dumps(seed_state(json.loads(data)),ensure_ascii=False)
+        instructions=instructions.replace('full context','dependency answers and retrieval feedback')
        rendered=prompt_template.substitute(instructions=instructions,minimal=MINIMAL,data=data)
        if 'Query:' not in instructions:rendered+='\n\nRequired output labels (do not omit): Answer: <minimal answer>\\nAnswerable: <yes/no>\\nEvidence: <IDs or none>. These are three separate lines.'
        messages=[{'role':'user','content':rendered}]
