@@ -13,6 +13,6 @@
 - **结果概要：** 完整 C111 相对 C000 的 F1：HotpotQA +3.94pp（bootstrap 95% CI +1.00..+7.89，p≤0=.0062）；MuSiQue +2.50pp（CI 0.00..+6.00）；2Wiki +1.60pp（CI 0.00..+4.20）。单 DCD、单 DSRR 在三数据集均无点估计负收益；SEF 均未超过允许的 −2pp F1 下界。
 - **资源/稳定性：** 每数据集每 arm 100/100 成功，0 failed/duplicate；完整 arm 的逻辑 QA calls 分别为 133/408/157（HotpotQA/MuSiQue/2Wiki）。
 - **选择（原始记录）：** `hold`；该选择已于 2026-10-18 被独立协议复核撤销，详见 `docs/dsrr-conditional-smoke100-archive.md`。
-- **协议复核：** `protocol_failure`。运行时直接加载了含 `answers`/`official_evidence` 的 enriched decomposition JSON，违反 Gold 隔离；Native Top-x 对照在 K>20 和 DSRR 检索扩展题上不等长/口径混用。此前数值仅保留为历史诊断，不能声称 HotpotQA 稳定显著或作为 champion。
+- **协议复核（2026-10-18修订）：** 依据 `docs/gold-data-flow-policy.md`，加载含 `answers`/`official_evidence` 的 JSON 本身不再构成失败；Gold实际暴露/使用及分解来源状态为 `audit_pending`，未证明泄漏，也未认证无泄漏。Native Top-x 在 K>20 和 DSRR扩展题上不等长/口径混用仍属独立 `protocol_failure`，限相关比较；C001−C000等单组件差值须单独审计，不能由Top-x缺陷自动否定。历史数值暂保留，不自动晋升champion或恢复显著性结论。
 - **修复候选：** C-DSRR-gold-blind-runtime-projection（未运行）。它将运行时输入严格投影为 `id/question/decomposed_questions/initial_contexts`，并将 Native Top-x 比较绑定至同一逐题初始工作上下文；DSRR 后续检索扩展另行报告。
 - **不提交：** 数据集、封存索引、per-item traces、JSON summaries、请求缓存、日志、`.pi/tasks` 产物。

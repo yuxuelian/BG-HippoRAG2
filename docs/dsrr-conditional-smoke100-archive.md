@@ -6,13 +6,13 @@
 - **完整性：** `SHA256SUMS` 已由 `sha256sum -c` 验证；压缩包列出 8,296 个条目。
 - **归档范围：** 三个 `conditional-dcd-sef-direct-first-*-smoke100-v1` 输出目录与原 paired audit JSON。原目录未被修改或删除。
 
-## 归档状态：保留诊断证据，禁止作为有效收益结论
+## 归档状态（2026-10-18修订）：Gold数据流待审计，Top-x缺陷独立保留
 
 归档的 smoke-100 结果保留以下可复用工程诊断：预算安全 fallback、重复 seed 有界修复、direct-first 的实现方向、逐题结果/trace 和服务资源观察。
 
 但独立复核确认其不满足正式收益比较的两个硬前提：
 
-1. **运行时 Gold 隔离无效。** runner 对每题直接 `json.load` enriched decomposition 文件；这些文件含 `answers` 与 `official_evidence`。即便后续代码仅取 `decomposed_questions`，运行时已经加载了禁止字段。
+1. **Gold实际使用情况待审计。** runner 加载含 `answers` 与 `official_evidence` 的完整记录；依用户新规则，加载行为本身允许，不足以证明泄漏。须追踪这些字段是否进入模型输入或影响运行决策，并核查分解生成来源，状态 `audit_pending`。旧版仅凭加载判失败的理由撤销。
 2. **Native Top-x 对照不总是等长。** 部分组件初始上下文超过可用 Native20，旧 runner 静默截断；此外将 DSRR 检索扩展后的最终工作上下文与初始 Native Top-x 混作同一口径。
 
-因此此前 `docs/dsrr-smoke100-component-ablation-report.md` 中的数值现被分类为**历史、协议无效的诊断观测**，不得作为稳定显著性、质量 champion、论文或 full 决策依据。后续候选必须通过 Gold-blind runtime projection，并把 Native Top-x 限定到同一逐题初始生成工作上下文或明确分离其与 DSRR 后续检索扩展。
+依据 `docs/gold-data-flow-policy.md`，此前数值保留为历史观测；不再因Gold加载一项统一宣告无效，也不自动恢复为已通过审计的正式收益。Gold数据流与分解来源待核查；Native Top-x相关比较仍受等长缺陷影响。单DSRR等比较须独立核验，不将Top-x缺陷无差别套用。后续允许完整记录加载，必须在模型/算法边界保证Gold不可见且不影响运行决策；Gold-blind投影推荐但不强制。Top-x仍须绑定明确逐题上下文口径。
