@@ -74,7 +74,7 @@ def main():
   sef_accepted=set(snapshots['native20-sef']['final_context_passage_keys'])
   native_sef=[*native[:15],*[key for key in native[15:] if key in sef_accepted]]
   def merge_additive(base): return list(dict.fromkeys([*base,*dense]))
-  selected.update({'C000':native,'C001':native,'FORCED':native,'JOINT':native,'C100':merge_additive(native),'C101':merge_additive(native),
+  selected.update({'C000':native,'C001':native,'FORCED':native,'JOINT':native,'DIRECT':native,'C100':merge_additive(native),'C101':merge_additive(native),
                    'C010':native_sef,'C011':native_sef,'C110':merge_additive(native_sef),'C111':merge_additive(native_sef)})
   # Every optional component starts after the same Native direct-answer probe.
   # SEF can only remove tail noise after that probe explicitly abstains; DCD
@@ -88,7 +88,16 @@ def main():
  arms=list(SOURCE)
  contract={'experiment':'joint-chain-repair','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'minimal_answer_instruction':MINIMAL,'configured_workers':a.workers,'runtime_gold_access':'loaded_but_not_exposed_or_used','cost_scope':'frozen initial retrieval plus live rescue','baseline':'reuse native5-v4 direct and forced; new joint prompt', 'joint_prompt_sha256':digest(joint_prompt_template.template), 'joint_engine_sha256':hashlib.sha256((ROOT/'src/hipporag/joint_chain_repair_grounded.py').read_bytes()).hexdigest()}
  fp=digest(contract)
- if (out/'run-manifest.json').exists() and load(out/'run-manifest.json')!=contract:raise ValueError('output contract drift')
+ compatible_previous_fp=load(out/'repair-reuse-manifest.json')['old_fingerprint'] if (out/'repair-reuse-manifest.json').exists() else None
+ if (out/'run-manifest.json').exists() and load(out/'run-manifest.json')!=contract:
+  previous_contract=load(out/'run-manifest.json')
+  differences={k for k in set(contract)|set(previous_contract) if contract.get(k)!=previous_contract.get(k)}
+  if differences-{'source_commit','script_sha256'}:raise ValueError('output contract drift')
+  if list((out/'DIRECT/items').glob('*.json')):raise ValueError('repair reuse allowed only before DIRECT ran')
+  compatible_previous_fp=digest(previous_contract)
+  atomic(out/'original-run-manifest.json',previous_contract)
+  atomic(out/'repair-reuse-manifest.json',{'old_fingerprint':compatible_previous_fp,'new_fingerprint':fp,'changed_fields':sorted(differences),'scope':'DIRECT mapping/callback only; JOINT prompt and engine unchanged'})
+  atomic(out/'run-manifest.json',contract)
  if not (out/'run-manifest.json').exists():atomic(out/'run-manifest.json',contract)
  with httpx.Client(timeout=30,follow_redirects=False) as c:
   r=c.get(model['api_base'].rstrip('/')+'/models');r.raise_for_status()
@@ -111,7 +120,7 @@ def main():
      qid=row['id'];target=out/arm/'items'/f'{qid}.json'
      if target.exists():
       previous=load(target)
-      if previous.get('status')=='success' and previous.get('fingerprint')==fp and previous.get('query_id')==qid:return
+      if previous.get('status')=='success' and previous.get('fingerprint') in (fp,compatible_previous_fp) and previous.get('query_id')==qid:return
       raise ValueError(f'incompatible prior item {target}')
      with lock:active+=1;peak=max(peak,active)
      client=httpx.Client(timeout=240,follow_redirects=False);adapter=HippoRescueAdapter(rag);calls=[];events=[];info=prepared[qid]
@@ -166,7 +175,13 @@ def main():
        atomic(out/arm/'retrieval'/qid/f'{round_number}.json',{'seed':seed,'passages':[vars(p) for p in native]})
        return native
       if arm=='DIRECT':
-       result=SequentialRescue(llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],passages,decomposed_questions=info['plan'])
+       def direct_llm(messages,schema,budget):
+        if schema is not None:raise ValueError('direct line protocol requires no schema')
+        direct_template=Template('$instructions\n$minimal\nInput data:\n$data')
+        instructions='\n'.join(m['content'] for m in messages if m['role']=='system')
+        data='\n'.join(m['content'] for m in messages if m['role']!='system')
+        return judge([{'role':'user','content':direct_template.substitute(instructions=instructions,minimal=MINIMAL,data=data)}])
+       result=SequentialRescue(direct_llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],passages,decomposed_questions=info['plan'])
        answer=result['answer'];final=passages;active_passages=passages
        atomic(target,{'status':'success','fingerprint':fp,'query_id':qid,'question':info['question'],'arm':arm,'answer':answer,'initial_context_ids':[p.id for p in active_passages],'context_ids':[p.id for p in final],'initial_context_characters':sum(len(p.text) for p in active_passages),'calls':calls,'events':events,'result':{**result,'context':[vars(p) for p in final]},'runtime_gold_access':'none_at_runtime'})
        return
