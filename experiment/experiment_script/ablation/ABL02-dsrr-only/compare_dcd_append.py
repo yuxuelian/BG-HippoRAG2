@@ -109,7 +109,7 @@ def evaluate(limit):
    em=QAExactMatch().calculate_metric_scores([refs],[x['answer']])[0];f1=QAF1Score().calculate_metric_scores([refs],[x['answer']])[0]
    g=evidence[x['query_id']];ks=x['context_ids']
    if not g:raise ValueError('missing evidence')
-   rows.append({'id':x['query_id'],'em':next(iter(em.values())),'f1':next(iter(f1.values())),'er':len(set(ks)&g)/len(g),'fcr':float(g<=set(ks)),**{f'recall_at_{k}':len(set(ks[:k])&g)/len(g) for k in (1,2,5)},'coverage_at_5':len(set(ks[:5])&g)/len(g),'full_support_at_5':float(g<=set(ks[:5]))})
+   rows.append({'id':x['query_id'],'em':float(next(iter(em.values()))),'f1':float(next(iter(f1.values()))),'er':len(set(ks)&g)/len(g),'fcr':float(g<=set(ks)),**{f'recall_at_{k}':len(set(ks[:k])&g)/len(g) for k in (1,2,5)},'coverage_at_5':len(set(ks[:5])&g)/len(g),'full_support_at_5':float(g<=set(ks[:5]))})
   s={k:sum(r[k] for r in rows)/limit for k in rows[0] if k!='id'}
   s.update(completed=limit,failed=0,duplicates=0,calls=limit,average_k=sum(len(x['context_ids']) for x in items)/limit,average_context_tokens=sum(x['context_tokens'] for x in items)/limit,seconds=sum(x['seconds'] for x in items),per_item=rows)
   for k in ('prompt_tokens','completion_tokens','total_tokens'):s[k]=sum(x['usage'][k] for x in items)
