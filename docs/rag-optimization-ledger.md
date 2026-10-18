@@ -16,3 +16,7 @@
 - **协议复核（2026-10-18修订）：** 依据 `docs/gold-data-flow-policy.md`，加载含 `answers`/`official_evidence` 的 JSON 本身不再构成失败；Gold实际暴露/使用及分解来源状态为 `audit_pending`，未证明泄漏，也未认证无泄漏。Native Top-x 在 K>20 和 DSRR扩展题上不等长/口径混用仍属独立 `protocol_failure`，限相关比较；C001−C000等单组件差值须单独审计，不能由Top-x缺陷自动否定。历史数值暂保留，不自动晋升champion或恢复显著性结论。
 - **修复候选：** C-DSRR-gold-blind-runtime-projection（未运行）。它将运行时输入严格投影为 `id/question/decomposed_questions/initial_contexts`，并将 Native Top-x 比较绑定至同一逐题初始工作上下文；DSRR 后续检索扩展另行报告。
 - **不提交：** 数据集、封存索引、per-item traces、JSON summaries、请求缓存、日志、`.pi/tasks` 产物。
+
+## 2026-10-18 Gold实际数据流复核补充
+
+依据 `docs/historical-dsrr-gold-flow-audit.md`：冻结runner/DSRR链、300份分解来源、1653份实际请求核查通过，未发现Gold暴露或运行决策使用。此前Gold数据流audit_pending在此范围内解除；仅加载失败理由撤销。不是索引/候选构建全流程认证；Top-x比较缺陷独立保留，不自动推广champion或全量/显著性结论。
