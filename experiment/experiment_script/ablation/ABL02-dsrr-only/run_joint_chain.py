@@ -46,7 +46,7 @@ def gold_evidence(dataset):
 
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1,100),required=True);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
- out=ROOT/f'experiment/experiment_results/joint-chain-repair-R5-preserve-20261018-v9/smoke-{a.limit}'
+ out=ROOT/f'experiment/experiment_results/joint-chain-repair-R5-preserve-20261018-v10/smoke-{a.limit}'
  prefix=OWNER/'conditional-dcd-sef-direct-first-hotpotqa-smoke100-v1'
  SOURCE.clear();SOURCE.update({'JOINT':'native5'});MATCHED.clear()
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
@@ -160,6 +160,11 @@ def main():
       check_data={'question':info['question'],'sub_queries':info['plan'],'proposed_answer':result['answer'],'evidence':[{'id':p.id,'text':p.text} for p in final]}
       raw,usage=judge([{'role':'user','content':verification_template.substitute(data=json.dumps(check_data,ensure_ascii=False))}])
       final_lines=[line.strip() for line in raw.splitlines() if line.strip().startswith('FinalAnswer:')]
+      if not final_lines:
+       recovery_template=Template('Output final JSON ONLY, no thinking or explanation, at most 150 words. Independently check question target, dates, subject/object and preserve valid candidate. Return one line FinalAnswer: {"answer":"short","change_required":true,"violated_constraint":"brief","evidence_quote":"short exact phrase"}. Never copy entire paragraphs. Data: $data')
+       raw,usage=judge([{'role':'user','content':recovery_template.substitute(data=json.dumps(check_data,ensure_ascii=False))}])
+       events.append({'kind':'verification_bounded_recovery','raw':raw})
+       final_lines=[line.strip() for line in raw.splitlines() if line.strip().startswith('FinalAnswer:')]
       label,sep,value=(final_lines[-1] if final_lines else raw.strip()).partition(':')
       try:
        if label!='FinalAnswer' or not sep:raise ValueError('verification protocol')
