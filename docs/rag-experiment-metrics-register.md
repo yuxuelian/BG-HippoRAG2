@@ -1042,3 +1042,5 @@ Paper table Panel B and context/prompt-token table contain only this 100-questio
 - repair-live-v1 smoke-10 5/10; `/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/ablation/ABL02-dsrr-only/repair-targeted-v1/summary-10.json`; local-only online retrieval; hold; evidence metrics pending offline audit.
 
 - 2026-10-18 DCD native15 append v1: smoke-1 3/3成功；smoke-100 Native15 35成功/36响应，模型漏抄chunk ID末位导致引用校验失败，未完成100题，未生成指标，停止。输出experiment/experiment_results/dcd-native15-append-20261018-v1；日志.pi/tasks/01a14d2d-51d1-7023-9436-123b6fbe4487-2377712/b3a88d70d.output。
+
+| 2026-10-18T04:19:36.768424+00:00 | dcd-native15-append-20261018-v2 | smoke-100 | 100/100 per 3 arms | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dcd-native15-append-20261018-v2/smoke-100/offline-metrics.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dcd-native15-append-20261018-v2/smoke-100 | 593254558895d2e5f4103ead7de7bd75c47b97da; unconditional Native15/Dense5 append; SEF/DSRR off | completed; Gold offline separate process; replay-only; hold |

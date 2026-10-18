@@ -19,3 +19,25 @@
 
 - rollback=ce84501；v1 smoke1通过，smoke100 Native15收到36响应/35成功后停止，其余两arms未运行。模型将一条32位chunk hash少抄末尾c，严格校验拒绝，未评价Gold。
 - v1输出保留，状态protocol_failure，不作为质量比较。v2仅将提示词引用ID映射到P1/P2短别名并严格反向映射，不模糊匹配、不更改排序、文本、样本或QA预算。所有arm一致采用新引用契约，输出独立v2，重新smoke1/100，不复用v1答案。新一轮最多303本机QA调用、无自动重试。
+
+## 已完成 smoke100（v2）
+
+runtime freeze=5932545；offline-only float序列化修复=8e2a690，不改runtime答案；三arm各100/100、0failed/duplicate，10实际peak workers，runtime wall164.11s；评分在runtime结束后的独立进程。结果绝对根/home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dcd-native15-append-20261018-v2/smoke-100/offline-metrics.json。
+
+| arm | EM% | F1% | 全集ER% | FCR% | 平均K | 平均输入token | 总token |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Native15 |48|64.0851|95|91|15|2702.77|272331|
+| Native15∪Dense5 |49|64.6770|95.5|92|15.76|2829.41|285042|
+| Native20 |48|64.1720|95|91|20|3629.47|365049|
+
+纯追加相对Native15：F1 +0.5918pp，EM+1pp；逐题F1胜/平/负2/96/2。固定seed42配对bootstrap10000，95% CI [-0.8133,+2.4242]pp，不显著、不主张稳定质量提升。相对Native20：F1+0.5050pp，6/90/4，CI[-2.5043,+3.3714]pp。
+
+全部100题Native15原始前缀完整、ER无下降。49题无新增段落，30题新增1、17题新增2、4题新增3，共76新增；Dense与Native15高度重叠。唯一ER增加题5ae1ee6d5542997283cd22fd由.5→1，FCR0→1，但原来答案已正确，追加后答案不变，不能把当前F1收益归因为补全gold证据。
+
+两道负F1题：5a7eb9f355429934daa2fc53 Harrison County→Harrison（-0.3）；5ac25fa955429951e9e6858c 核心活动答案被扩成完整句（-.13846）。二者ER均1→1，前缀与证据无丢失；观察为答案表述粒度/冗长度变化，非召回集合退化，不以Gold调prompt。全部changed_items带原请求路径、真实上下文ID及before/after metrics，实际文本在请求文件可复核。
+
+Recall1/2/5与coverage5三组相同：41.5/72.5/87.5%，full5=76%；因为新增位于Native15之后，不应期待Top5指标提高。
+
+本次v2初始smoke3调用+smoke100的300调用=303，总smoke100 token922422；失败v1另39调用，不混入有效对照资源。纯追加平均输入成本较Native15+4.69%，较Native20-22.04%；这只是冻结候选QA回放，不是端到端速度结论。
+
+selection=hold：证据集合单调性验证通过，答案收益点估计小、CI跨零；无Gold-based修复/参数调整；未授权full，不继续扩大。保留其他会话task_plan/progress/findings/.pi修改不触碰。
