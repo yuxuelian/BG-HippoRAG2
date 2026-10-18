@@ -50,7 +50,7 @@ def parse_joint_chain_response(raw,n,ids):
         else:
             if not isinstance(b,dict) or set(b)!={'step_id','reason','known_fact','missing_fact','retrieval_seed'}:raise JointProtocolError('breakpoint fields')
             if not isinstance(b['known_fact'],str):raise JointProtocolError('known fact')
-            if v['status']=='need_retrieval' and len(b['retrieval_seed'].split())<8:raise JointProtocolError('seed must be descriptive, at least 8 words')
+            # A short but meaningful entity/relation query is not a protocol error.
             k=b['step_id']
             if type(k)is not int or not 0<=k<=n:raise JointProtocolError('breakpoint ID')
             if k==0 and not all_supported:raise JointProtocolError('premature final')
@@ -78,6 +78,8 @@ class GroundedJointChainRepairRunner:
             span_template=Template('$original\nAUTHORITATIVE QUOTATION FORMAT: Do NOT copy or type quotes. In each Step evidence_quotes output a list of span IDs from evidence_spans, e.g. ["p1s1"]. The program resolves them to original wording. evidence_ids are still passage IDs p1 etc. Step.status ONLY supported/missing/blocked/conflict. For numerical comparison/intersection provide the supported conclusion as Step answer, not status reintegrate. Only GLOBAL Status may use reintegrate, with null FinalAnswer. Never output ellipsis or altered quotations. All Step answers precede final short answer.')
             rendered=span_template.substitute(original=prompt_template.substitute(input_json=json.dumps(data,ensure_ascii=False)))
             rendered=rendered.replace('evidence_quotes (objects id/quote)', 'evidence_quotes (span ID strings)').replace('Copy one contiguous fragment exactly, do not paraphrase, change capitalization, combine fragments or add words.', 'Select exact evidence_spans IDs; the program copies original wording.')
+            frame_template=Template('$original\nEXACT Step labels for this item: $labels. Do not add or omit steps. Questions in order: $questions. Seed should describe known subject and missing relation; no minimum word count. Use Step.status supported/missing/blocked/conflict only. FinalAnswer must answer ORIGINAL question type, never Yes for a river question, never a building for a person. For older choose earlier birth date; aired/released first choose earlier date. Intersect entity sets rather than copying one side.')
+            rendered=frame_template.substitute(original=rendered,labels=', '.join('Step '+str(i+1) for i in range(len(sub_queries))),questions=json.dumps(sub_queries,ensure_ascii=False))
             def evaluate(text):
                 nonlocal calls
                 last_error=None
