@@ -7,3 +7,13 @@ C000 direct_only；C001 direct_first；FORCED不运行direct probe，执行同�
 初始同Native20历史快照，分解现成，SEF/DCD关，无新外部分解。Qwen loopback9999/nonthinking/temp0/output2000/input8000/window12288/40calls，每步3检索。同配置新direct baseline一次建立，旧prompt baseline不混用。1+100共101题*81=8181逻辑QA/seed调用上界；补检索fact rerank另外最多2424，embedding/tokenizer另计。无HTTP自动重试，保存每题/请求并可恢复。
 
 输出owner experiment/experiment_results/minimal-answer-three-way-dsrr-20261018-v1。源码复制入owner执行，不改历史结果。依修订Gold政策允许加载完整记录，但仅问题/段落/分解输入运行，Gold不参与运行决策。统计EM/F1/证据/calls/tokens/触发/逐题差；质量下降先审计，不以test Gold调prompt。selection=hold，smoke100之后人工审批full。
+
+## smoke100完成
+
+每arm100/100，失败/重复0，peak10，初始上下文逐题相同。C000 EM60/F175.1452/calls100/tokens390855/FCR91%；C001 EM60/F176.4786/calls130/tokens520748/FCR93%；FORCED EM62/F176.8786/calls369/tokens1471279/FCR93%。初始Recall1/2/5=41/72/88.5%，full5=78%。补检索分别0/3/11轮，fallback0/1/5；direct answered94/94/0。成本含QA/seed，图fact/embedding不完整，不主张全端到端成本。
+
+C001−C000 F1+1.3333pp，2/98/0，bootstrap10000 seed42 CI[0,+3.3333]pp；FORCED−C000 +1.7333pp，4/95/1，CI[-1.3333,+5]pp；FORCED−C001 +.4pp，2/97/1，CI[-2.2,+3.2]pp。唯一下降题5a8810485542997e5c09a590由1.6 million→1,600,000，同一数量不同写法；不改评分/答案后处理以抹平下降。配对结果与context IDs保存smoke-100/paired-audit.json。
+
+相对旧弱最小化提示同prefix C000 47/64.34，本次60/75.15，说明输出约束变化有大影响；不据此将旧full40.6外推为新full数值。当前强制链相对条件链多约2.83倍token只高.4pp F1，CI跨零，不认定强制更优。
+
+用户“允许”在100题报告之前，按门禁尚需报告后确认full，不启动full。selection=hold，报告完整结果请求确认，无Gold-based调参。
