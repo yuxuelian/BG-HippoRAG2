@@ -18,14 +18,13 @@ from hipporag.qa_rescue import Passage, RescueSettings, SequentialRescue, merge_
 from hipporag.qa_rescue_adapter import HippoRescueAdapter
 from hipporag.thinking_config import component_generation_body
 from hipporag.utils.config_utils import BaseConfig
-from runner_support import load_runtime_items, parse_sealed_index_config, resolve_paths
+from runner_support import parse_sealed_index_config, resolve_paths
+from runtime_projection import GOLD_DENYLIST, RUNTIME_FIELDS, runtime_projection_fingerprint
 
 ROOT=next(p for p in Path(__file__).resolve().parents if (p/'SEF').is_dir())
 OWNER=ROOT/'experiment/experiment_results/ablation/ABL02-dsrr-only'
-SNAPSHOT=ROOT/'experiment/experiment_results/dcfrag-end-to-end-2026-02-08/results/paired-2x2-sef-v3-threshold020-full-v1/full'
-# Component bit order: C (constant), DCD, SEF, DSRR.
-SOURCE={'C000':'native20','C001':'native20','C100':'native20+dense5','C101':'native20+dense5',
-        'C010':'native20-sef','C011':'native20-sef','C110':'native20-sef+dense5','C111':'native20-sef+dense5'}
+# Component bit order: C (constant), DCD, SEF, DSRR.  Initial contexts
+# arrive only in the explicit Gold-blind runtime projection.
 DSRR={'C001','C101','C011','C111'}
 # Native Top-x controls: x is the corresponding DCF arm's actual selected count.
 MATCHED={'NTX010':'C010','NTX110':'C110'}
@@ -42,41 +41,32 @@ def gold_evidence(dataset):
  return out
 
 def main():
- ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa','musique','two_wiki'),required=True);ap.add_argument('--limit',type=int,choices=(1,10,100),required=True);ap.add_argument('--workers',type=int,default=5);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa','musique','two_wiki'),required=True);ap.add_argument('--limit',type=int,choices=(1,10,100),required=True);ap.add_argument('--workers',type=int,default=5);ap.add_argument('--runtime-projection',type=Path,required=True);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
  if a.workers!=5: raise ValueError('registered topology requires --workers=5')
- out=OWNER/f'conditional-dcd-sef-direct-first-{a.dataset}-smoke{a.limit}-v1'
+ out=OWNER/f'conditional-dcd-sef-direct-first-{a.dataset}-smoke{a.limit}-v2'
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
  if model['chat_model']!='Qwen3.5-9B-AWQ-4bit' or not model['api_base'].startswith('http://127.0.0.1:') or body['enable_thinking']:raise ValueError('expected non-thinking loopback Qwen')
- paths=resolve_paths(a.dataset);rows=load_runtime_items(paths['queries'],a.limit);plans=OWNER/f'decomposed-questions/items/{a.dataset}'
+ paths=resolve_paths(a.dataset)
+ projection=[]
+ for line in a.runtime_projection.read_text(encoding='utf8').splitlines():
+  if line.strip():
+   row=json.loads(line)
+   if set(row)!=(RUNTIME_FIELDS|{'initial_contexts'}) or set(row)&GOLD_DENYLIST:raise ValueError('runtime projection schema/Gold isolation violation')
+   projection.append(row)
+ rows=[{'id':row['id'],'question':row['question']} for row in projection[:a.limit]]
+ if len(rows)!=a.limit or len({row['id'] for row in rows})!=a.limit:raise ValueError('projection count or IDs invalid')
  prepared={}
- for row in rows:
-  selected={}
-  snapshots={}
-  for source in ('native20','native20-sef','dcd-all'):
-   result=load(SNAPSHOT/source/a.dataset/'results'/f'{row["id"]}.json')
-   if result.get('query_id')!=row['id'] or result.get('question')!=row['question']:raise ValueError(f'snapshot identity mismatch {source}/{row["id"]}')
-   snapshots[source]=result
-  native=snapshots['native20']['final_context_passage_keys']
-  dense=[key for key in snapshots['dcd-all']['dense_rerank_top10_passage_keys'][:5] if key not in native]
-  # SEF remains a noise reducer but never removes the first 15 Native ranks.
-  # Its already-frozen threshold-0.2 decision only applies to the tail, so the
-  # quality guard does not use Gold labels or answer outcomes at runtime.
-  sef_accepted=set(snapshots['native20-sef']['final_context_passage_keys'])
-  native_sef=[*native[:15],*[key for key in native[15:] if key in sef_accepted]]
+ for row,projected in zip(rows,projection):
+  sources=projected['initial_contexts'];native=sources['native20'];dense=[key for key in sources['dense_top5'] if key not in native]
+  if not all(isinstance(key,str) and key.startswith('chunk-') for key in [*native,*dense]):raise ValueError('invalid projected passage key')
+  sef_accepted=set(sources['native20_sef']);native_sef=[*native[:15],*[key for key in native[15:] if key in sef_accepted]]
   def merge_additive(base): return list(dict.fromkeys([*base,*dense]))
-  selected.update({'C000':native,'C001':native,'C100':merge_additive(native),'C101':merge_additive(native),
-                   'C010':native_sef,'C011':native_sef,'C110':merge_additive(native_sef),'C111':merge_additive(native_sef)})
-  # Every optional component starts after the same Native direct-answer probe.
-  # SEF can only remove tail noise after that probe explicitly abstains; DCD
-  # can only append Dense evidence after the appropriate previous probe abstains.
+  selected={'C000':native,'C001':native,'C100':merge_additive(native),'C101':merge_additive(native),
+            'C010':native_sef,'C011':native_sef,'C110':merge_additive(native_sef),'C111':merge_additive(native_sef)}
   base_context={arm:native for arm in ('C010','C011','C100','C101','C110','C111')}
-  dense_increment={arm:[key for key in selected[arm] if key not in (native_sef if arm in ('C110','C111') else native)] for arm in ('C100','C101','C110','C111')}
-  for control,matched in MATCHED.items(): selected[control]=native[:len(selected[matched])]
-  plan=load(plans/f'{row["id"]}.json')
-  if plan['id']!=row['id'] or plan['question']!=row['question'] or not plan.get('decomposed_questions'):raise ValueError(f'offline plan mismatch {row["id"]}')
-  prepared[row['id']]={'question':row['question'],'keys':selected,'base_context':base_context,'dense_increment':dense_increment,'plan':plan['decomposed_questions']}
+  prepared[row['id']]={'question':row['question'],'keys':selected,'base_context':base_context,'plan':projected['decomposed_questions']}
  arms=list(SOURCE)+list(MATCHED)
- contract={'experiment':'conditional-dcd-sef-direct-first','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'source_arms':SOURCE,'dcd_policy':'conditional_additive_dense_after_explicit_abstention','sef_policy':'conditional_tail_filter_after_explicit_native_abstention','native_top_x_controls':MATCHED,'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'precomputed arrays only','runtime_gold_access':'none_at_runtime'}
+ contract={'experiment':'conditional-dcd-sef-direct-first-gold-blind','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'runtime_projection':str(a.runtime_projection.resolve()),'runtime_projection_sha256':runtime_projection_fingerprint([{k:v for k,v in row.items() if k in RUNTIME_FIELDS} for row in projection[:a.limit]]),'arms':arms,'dcd_policy':'conditional_additive_dense_after_explicit_abstention','sef_policy':'conditional_tail_filter_after_explicit_native_abstention','native_top_x_controls':{'NTX010':'C010','NTX110':'C110','policy':'same per-query initial K; native retrieved to exact K or fail'},'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'gold-blind runtime projection only','runtime_gold_access':'none_at_runtime'}
  fp=digest(contract)
  if (out/'run-manifest.json').exists() and load(out/'run-manifest.json')!=contract:raise ValueError('output contract drift')
  if not (out/'run-manifest.json').exists():atomic(out/'run-manifest.json',contract)
@@ -111,7 +101,10 @@ def main():
       # rather than a dataset average or prospective pool size.
       matched=load(out/MATCHED[arm]/'items'/f'{qid}.json')
       if matched.get('status')!='success' or matched.get('fingerprint')!=fp:raise ValueError('missing matched DCF control item')
-      keys=info['keys']['C000'][:len(matched['initial_context_ids'])]
+      requested_k=len(matched['initial_context_ids'])
+      native_extra,_=adapter.branches(info['question'],requested_k,0,round_number=0)
+      if len(native_extra)!=requested_k:raise ValueError(f'Native Top-x unavailable: requested={requested_k}, actual={len(native_extra)}')
+      keys=[passage.id for passage in native_extra]
      else: keys=info['keys'][arm]
      passages=[Passage(key,rag.chunk_embedding_store.get_row(key)['content']) for key in keys]
      if not passages:raise ValueError('empty frozen context')
