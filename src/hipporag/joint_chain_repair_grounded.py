@@ -73,7 +73,8 @@ class GroundedJointChainRepairRunner:
             extra_template=Template('$base\nNEW REQUIRED SCHEMA OVERRIDES EXAMPLES ABOVE: Each Step object MUST additionally have evidence_quotes: [{"id":"p1","quote":"exact short original text"}]. Copy literal substrings from cited passage, not paraphrases. Supported steps require quotes covering the subject and relation; father is NOT mother. For missing/blocked steps use evidence_quotes:[]. Breakpoint additionally MUST include known_fact (short confirmed fact, empty string if none). Long retrieval_seed must contain at least 8 words: known subject, relationship qualifiers, missing target, temporal constraints. Do not pad with guessed facts. Never repeat previous_seeds. For comparison/intersection/type contradiction with sufficient facts use Status:"reintegrate", breakpoint describing the contradiction, not retrieval. Reintegrate has null FinalAnswer. Actual number of Step lines: $n; labels: $labels. FinalAnswer is LAST. Example supported Step: {"status":"supported","answer":"Ada","evidence_ids":["p1"],"evidence_quotes":[{"id":"p1","quote":"X was directed by Ada"}]}. Example breakpoint: {"step_id":2,"reason":"missing_attribute","known_fact":"film X directed by Ada, p1","missing_fact":"Ada birthplace","retrieval_seed":"Ada director of film X birthplace town and country biography"}.')
             rendered=extra_template.substitute(base=prompt_template.substitute(input_json=json.dumps(data,ensure_ascii=False)),n=len(sub_queries),labels=', '.join('Step '+str(i+1) for i in range(len(sub_queries))))
             span_template=Template('$original\nAUTHORITATIVE QUOTATION FORMAT: Do NOT copy or type quotes. In each Step evidence_quotes output a list of span IDs from evidence_spans, e.g. ["p1s1"]. The program resolves them to original wording. evidence_ids are still passage IDs p1 etc. Step.status ONLY supported/missing/blocked/conflict. For numerical comparison/intersection provide the supported conclusion as Step answer, not status reintegrate. Only GLOBAL Status may use reintegrate, with null FinalAnswer. Never output ellipsis or altered quotations. All Step answers precede final short answer.')
-            rendered=span_template.substitute(original=rendered)
+            rendered=span_template.substitute(original=prompt_template.substitute(input_json=json.dumps(data,ensure_ascii=False)))
+            rendered=rendered.replace('evidence_quotes (objects id/quote)', 'evidence_quotes (span ID strings)').replace('Copy one contiguous fragment exactly, do not paraphrase, change capitalization, combine fragments or add words.', 'Select exact evidence_spans IDs; the program copies original wording.')
             def evaluate(text):
                 nonlocal calls
                 last_error=None
@@ -91,6 +92,9 @@ class GroundedJointChainRepairRunner:
                             if st['status']=='supported' and not quotes:raise JointProtocolError('missing verbatim support')
                             resolved=[]
                             for span_id in quotes:
+                                if isinstance(span_id,dict) and set(span_id)=={'id','quote'}:
+                                    matches=[sid for sid,span in spans.items() if span['id']==span_id['id'] and ' '.join(span['quote'].split())==' '.join(str(span_id['quote']).split())]
+                                    if len(matches)==1:span_id=matches[0]
                                 if not isinstance(span_id,str) or span_id not in spans or spans[span_id]['id'] not in st['evidence_ids']:raise JointProtocolError('unknown or mismatched span ID')
                                 resolved.append({**spans[span_id],'span_id':span_id})
                             st['evidence_quotes']=resolved
