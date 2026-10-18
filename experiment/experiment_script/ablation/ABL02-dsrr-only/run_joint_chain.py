@@ -46,7 +46,7 @@ def gold_evidence(dataset):
 
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1,100),required=True);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
- out=ROOT/f'experiment/experiment_results/joint-chain-repair-R3-20261018-v3/smoke-{a.limit}'
+ out=ROOT/f'experiment/experiment_results/joint-chain-repair-R3-20261018-v4/smoke-{a.limit}'
  prefix=OWNER/'conditional-dcd-sef-direct-first-hotpotqa-smoke100-v1'
  SOURCE.clear();SOURCE.update({'JOINT':'native5'});MATCHED.clear()
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
@@ -143,10 +143,10 @@ def main():
         saved={'status':'responded','payload':payload,'http_status':response.status_code,'response':response.json(),'seconds':time.monotonic()-started};atomic(p,saved)
        if saved['http_status']!=200:raise ValueError('judge HTTP failure')
        choice=saved['response']['choices'][0];usage=saved['response']['usage']
-       if choice['finish_reason']!='stop':raise ValueError('joint output truncated')
+       truncated=choice['finish_reason']!='stop'
        if not all(isinstance(usage.get(k),int) for k in ('prompt_tokens','completion_tokens','total_tokens')):raise ValueError('missing usage')
        meta={**usage,'request':str(p),'seconds':saved['seconds'],'finish_reason':choice['finish_reason']};calls.append(meta)
-       return choice['message']['content'],meta
+       return ('TRUNCATED_OUTPUT' if truncated else choice['message']['content']),meta
       def retrieve_joint(seed,k,round_number,existing):
        native,dense=adapter.branches(seed,30,0,round_number)
        native=[p for p in native if p.id not in existing][:3]
