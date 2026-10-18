@@ -9,3 +9,7 @@
 主指标EM、Semantic Score、初始/最终Gold Context Recall。继承runner生成的Token-F1仅为历史兼容诊断，不作新主表。裁判siliconflow_llm只对EM0调用，workers3，实际外部预算需计数报告后批准；不混入RAG成本。Gold冲突单列审核，不改Gold/原评分。
 
 owner experiment/experiment_results/native5-forced-dsrr-20261018-v1，复制脚本执行，结果不入Git。smoke100后审计退化题、补检索成败、配对质量及成本，待人工批准后才可full。当前selection=hold。
+
+## v2生成截断修复
+
+rollback=f86ad00。v1 smoke1成功；smoke100 C00099成功/1length，FORCED未启动。异常Jose Baviera题生成2000tokens无关枚举，不截取输出、不丢题。v2将新运行请求统一迁至user prompt_template，单次length后仅一次额外格式恢复（同原输入，不回传错误长输出，不增输出预算、不读Gold）；仍异常停止。每次原失败usage和恢复usage均计成本。新prompt需新smoke1/100，不混用v1的99答案，旧结果保留。每个逻辑调用最多2次HTTP，预算由4141增至8282本机QA/seed上限，fact/embedding另计。无外部judge调用。输出owner ...native5-forced-dsrr-20261018-v2；模型thinking/temperature/检索参数不变。

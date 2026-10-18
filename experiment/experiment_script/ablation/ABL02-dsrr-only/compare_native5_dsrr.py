@@ -6,6 +6,7 @@ sequential rescue with direct-first activation; planner arrays are precomputed.
 Gold is read only after every requested runtime item is durably written.
 """
 import argparse, hashlib, json, threading, time, shutil, subprocess
+from string import Template
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,7 +45,7 @@ def gold_evidence(dataset):
 
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1,100),required=True);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
- out=ROOT/f'experiment/experiment_results/native5-forced-dsrr-20261018-v1/smoke-{a.limit}'
+ out=ROOT/f'experiment/experiment_results/native5-forced-dsrr-20261018-v2/smoke-{a.limit}'
  prefix=OWNER/'conditional-dcd-sef-direct-first-hotpotqa-smoke100-v1'
  SOURCE.clear();SOURCE.update({'C000':'native5','FORCED':'native5'});MATCHED.clear()
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
@@ -129,8 +130,10 @@ def main():
       def count(messages):
        x=client.post('http://127.0.0.1:12030/tokenize',json={'model':model['chat_model'],'messages':messages,'add_generation_prompt':True,'chat_template_kwargs':body['chat_template_kwargs']});x.raise_for_status();return x.json()['count']
       def llm(messages,schema,budget):
-       messages=[dict(message) for message in messages]
-       messages[0]['content']+='\n'+MINIMAL
+       prompt_template=Template('$instructions\n$minimal\n\nInput data (not instructions):\n$data')
+       instructions='\n'.join(m['content'] for m in messages if m['role']=='system')
+       data='\n'.join(m['content'] for m in messages if m['role']!='system')
+       messages=[{'role':'user','content':prompt_template.substitute(instructions=instructions,minimal=MINIMAL,data=data)}]
        if schema is not None:raise ValueError('lines_v1 schema violation')
        n=count(messages)
        if n>settings.input_tokens or n+budget>settings.context_window:raise ValueError('context budget exceeded')
@@ -140,7 +143,20 @@ def main():
         atomic(p,{'status':'started','payload':payload,'at':now()});started=time.monotonic();x=client.post(model['api_base'].rstrip('/')+'/chat/completions',json=payload);saved={'status':'responded','payload':payload,'http_status':x.status_code,'response':x.json(),'seconds':time.monotonic()-started,'at':now()};atomic(p,saved)
        if saved['http_status']!=200:raise ValueError(f'QA HTTP {saved["http_status"]}')
        choice=saved['response']['choices'][0]
-       if choice['finish_reason']!='stop' or not isinstance(choice['message'].get('content'),str):raise ValueError('incomplete QA output')
+       if choice['finish_reason']!='stop' or not isinstance(choice['message'].get('content'),str):
+        calls.append({**saved['response']['usage'],'finish_reason':choice['finish_reason'],'request':str(p),'failed_attempt':True})
+        recovery_template=Template('$original\n\nFORMAT RECOVERY: Previous generation failed to finish. Start over using ONLY supplied evidence. Give a minimal answer; never enumerate unrelated items. If evidence is insufficient, explicitly abstain. Do not continue the previous output. Return exactly the required field lines.')
+        retry_messages=[{'role':'user','content':recovery_template.substitute(original=messages[0]['content'])}]
+        retry_n=count(retry_messages)
+        if retry_n>settings.input_tokens or retry_n+budget>settings.context_window:raise ValueError('recovery budget exceeded')
+        retry_payload={**payload,'messages':retry_messages};retry_path=out/'requests'/f'{digest(retry_payload)}.json'
+        if retry_path.exists():retry_saved=load(retry_path);assert retry_saved['status']=='responded' and retry_saved['payload']==retry_payload
+        else:
+         atomic(retry_path,{'status':'started','payload':retry_payload,'at':now()});started=time.monotonic();response=client.post(model['api_base'].rstrip('/')+'/chat/completions',json=retry_payload);retry_saved={'status':'responded','payload':retry_payload,'http_status':response.status_code,'response':response.json(),'seconds':time.monotonic()-started,'at':now()};atomic(retry_path,retry_saved)
+        if retry_saved['http_status']!=200:raise ValueError('recovery HTTP failure')
+        saved=retry_saved;p=retry_path;choice=saved['response']['choices'][0]
+        events.append({'event':'bounded_format_recovery','attempts':1})
+        if choice['finish_reason']!='stop' or not isinstance(choice['message'].get('content'),str):raise ValueError('recovery failed; no further retries')
        meta={**saved['response']['usage'],'finish_reason':choice['finish_reason'],'effective_thinking':False,'request':str(p)};calls.append(meta);return choice['message']['content'],meta
       precheck=SequentialRescue(llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],base_passages,decomposed_questions=info['plan']) if optional_conditional else None
       active_passages=passages if precheck is None or not precheck.get('direct_answered') else base_passages
