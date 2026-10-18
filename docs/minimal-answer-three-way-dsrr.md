@@ -17,3 +17,13 @@ C001−C000 F1+1.3333pp，2/98/0，bootstrap10000 seed42 CI[0,+3.3333]pp；FORCE
 相对旧弱最小化提示同prefix C000 47/64.34，本次60/75.15，说明输出约束变化有大影响；不据此将旧full40.6外推为新full数值。当前强制链相对条件链多约2.83倍token只高.4pp F1，CI跨零，不认定强制更优。
 
 用户“允许”在100题报告之前，按门禁尚需报告后确认full，不启动full。selection=hold，报告完整结果请求确认，无Gold-based调参。
+
+## 直接QA40道EM未命中诊断
+
+离线逐题审计script audit_minimal_failures.py，产物smoke-100/direct-40-failure-audit.json。40题中34题官方完整证据在context IDs中，且证据全文确实进入实际请求；6题缺少官方支持段落，全部输出Unknown。不是只用全集合FCR代替实际prompt检查。
+
+6题：5a71674f缺Retro Gamer，5ae1b2b缺Robert Digges Wimberly Connor，5a84807d缺Hugh Dancy，5ae3a1aa缺No Surprises，5ac25097缺George Russell，5a8249b8缺Jayalalithaa。后续两种链均未将这6题答成EM正确（两题有部分F1改善）；链也存在补检索后错误作答，不能把非Unknown当成功。
+
+34题不能全部叫推理错误：大量别名/单位/标点/粒度引起EM=0，如Jerry Maren vs带本名日期gold、Theo Walcott vsTheo James Walcott、River Thames vsThames、13 vs13 seasons、1.6 million vs1.6 million passengers、Blue(DaBaDee) vsBlue。也存在真正比较/定位错误，如出生地东西比较、剧集先后、University Farm错成University of Missouri、目标Anderson Silva错成Chris Weidman。
+
+Gold疑点：5ab997ad提问violinist noted for what，预测virtuoso...与L.Subramaniam证据一致，gold却Hindustani classical vocalist（岳母属性）；5ac5632e Yes/No问题gold=by明显异常；5a7c22bb题应before/after，gold却另一大学长描述，预测before也与1960/1890相反。5ab64cfa寿命比较含仍在世人物且无统一时间锚点，不贸然归纯算术失败。人工语义分类不改正式评分，需逐项复核，不能据34题完整证据就声称34题全是生成错误。
