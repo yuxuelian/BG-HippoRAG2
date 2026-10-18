@@ -85,7 +85,26 @@ class GroundedJointChainRepairRunner:
                     messages=[{'role':'user','content':text}];self.emit({'kind':'joint_request','round':index,'messages':messages,'context_ids':[p.id for p in contexts]})
                     raw,usage=self.judge(messages);calls+=1
                     try:
-                        v=parse_joint_chain_response(raw,len(sub_queries),set(aliases))
+                        # Canonicalize passage/span reference namespaces before validation.
+                        normalized=[]
+                        for line in raw.strip().splitlines():
+                            label,sep,value=line.partition(':')
+                            if sep and (label.startswith('Step ') or label=='FinalEvidence'):
+                                obj=json.loads(value)
+                                def passage_id(k):return spans[k]['id'] if isinstance(k,str) and k in spans else k
+                                if label.startswith('Step ') and isinstance(obj,dict):
+                                    obj['evidence_ids']=[passage_id(k) for k in obj.get('evidence_ids',[])]
+                                    qq=[]
+                                    for q in obj.get('evidence_quotes',[]):
+                                        if isinstance(q,dict) and q.get('id') in spans:
+                                            sid=q['id']
+                                            if ' '.join(str(q.get('quote','')).split())==' '.join(spans[sid]['quote'].split()):q=sid
+                                        qq.append(q)
+                                    obj['evidence_quotes']=qq
+                                elif label=='FinalEvidence' and isinstance(obj,list):obj=[passage_id(k) for k in obj]
+                                line=label+': '+json.dumps(obj,ensure_ascii=False)
+                            normalized.append(line)
+                        v=parse_joint_chain_response('\n'.join(normalized),len(sub_queries),set(aliases))
                         for st in v['steps']:
                             quotes=st['evidence_quotes']
                             if not isinstance(quotes,list):raise JointProtocolError('quotes type')
