@@ -14,3 +14,8 @@
 - 指标：EM/F1、全集合ER/FCR、Recall1/2/5、coverage5/full5、实际 calls/tokens/context/耗时、逐题win/tie/loss、答案变化及请求路径。保留真实 prompt/上下文供退化审计。
 - Native15 前缀保留及 ER 不下降为硬不变量；服务、协议、usage、budget错误停止，不丢题、不换题、不静默改配置。
 - smoke100 后交人工审计，未经新批准不扩大 full。当前 selection=hold，尚无收益结论。
+
+## v2 引用传输修复
+
+- rollback=ce84501；v1 smoke1通过，smoke100 Native15收到36响应/35成功后停止，其余两arms未运行。模型将一条32位chunk hash少抄末尾c，严格校验拒绝，未评价Gold。
+- v1输出保留，状态protocol_failure，不作为质量比较。v2仅将提示词引用ID映射到P1/P2短别名并严格反向映射，不模糊匹配、不更改排序、文本、样本或QA预算。所有arm一致采用新引用契约，输出独立v2，重新smoke1/100，不复用v1答案。新一轮最多303本机QA调用、无自动重试。

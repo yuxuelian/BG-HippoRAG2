@@ -14,7 +14,7 @@ from hipporag.thinking_config import component_generation_body
 from runtime_projection import GOLD_DENYLIST
 
 ROOT=next(p for p in Path(__file__).resolve().parents if (p/'SEF').is_dir())
-OWNER=ROOT/'experiment/experiment_results/dcd-native15-append-20261018-v1'
+OWNER=ROOT/'experiment/experiment_results/dcd-native15-append-20261018-v2'
 PROJECTION=ROOT/'experiment/experiment_results/ablation/ABL02-dsrr-only/runtime-projections-v3/hotpotqa-100.jsonl'
 INDEX=ROOT/'experiment/shared/02_indexs/hotpotqa'
 ARMS=('native15','native15_dense5','native20')
@@ -64,7 +64,8 @@ def runtime(limit,workers):
     raise ValueError('incompatible prior item')
    keys=selections(row)[arm]
    if arm=='native15_dense5' and keys[:15]!=selections(row)['native15']:raise ValueError('Native15 prefix loss')
-   messages=[{'role':'system','content':prompt},{'role':'user','content':json.dumps({'question':row['question'],'passages':[{'id':k,'text':texts[k]} for k in keys]},ensure_ascii=False)}]
+   aliases={f'P{i+1}':k for i,k in enumerate(keys)}
+   messages=[{'role':'system','content':prompt},{'role':'user','content':json.dumps({'question':row['question'],'passages':[{'id':alias,'text':texts[k]} for alias,k in aliases.items()]},ensure_ascii=False)}]
    payload={**body,'model':m['chat_model'],'messages':messages,'temperature':0,'max_tokens':int(m['max_tokens'])}
    with lock:active+=1;peak=max(peak,active)
    try:
@@ -78,10 +79,11 @@ def runtime(limit,workers):
     response=saved['response'];choice=response['choices'][0]
     if choice['finish_reason']!='stop':raise ValueError('incomplete response')
     result=parse_answer(choice['message']['content'])
-    if not set(result['evidence_ids'])<=set(keys):raise ValueError('invalid evidence ID')
+    if not set(result['evidence_ids'])<=set(aliases):raise ValueError('invalid evidence alias')
+    result['evidence_ids']=[aliases[k] for k in result['evidence_ids']]
     usage=response['usage']
     if not all(isinstance(usage.get(k),int) for k in ('prompt_tokens','completion_tokens','total_tokens')):raise ValueError('missing actual usage')
-    atomic(p,{'status':'success','contract':fp,'query_id':row['id'],'question':row['question'],'arm':arm,'answer':result['answer'] or 'Unknown','answerable':result['answerable'],'context_ids':keys,'context_characters':sum(len(texts[k]) for k in keys),'context_tokens':count,'usage':usage,'seconds':saved['seconds'],'request':str(out/arm/'requests'/f'{row["id"]}.json'),'runtime_gold_access':'none_at_runtime'})
+    atomic(p,{'status':'success','contract':fp,'query_id':row['id'],'question':row['question'],'arm':arm,'answer':result['answer'] or 'Unknown','answerable':result['answerable'],'context_ids':keys,'citation_aliases':aliases,'context_characters':sum(len(texts[k]) for k in keys),'context_tokens':count,'usage':usage,'seconds':saved['seconds'],'request':str(out/arm/'requests'/f'{row["id"]}.json'),'runtime_gold_access':'none_at_runtime'})
    finally:
     with lock:active-=1
   # executor.map consumes rows in canonical order; each worker writes atomically.
