@@ -19,6 +19,8 @@ def parse_joint_chain_response(raw,n,ids):
     steps=[]
     for i,step in enumerate(values[:n],1):
         if not isinstance(step,dict) or set(step)!={'status','answer','evidence_ids'}:raise JointProtocolError('step fields')
+        if isinstance(step['answer'],list) and step['answer'] and all(isinstance(x,str) and x.strip() for x in step['answer']):step={**step,'answer':'; '.join(step['answer'])}
+        if step['status']=='answered' and isinstance(step['answer'],str) and step['answer'].strip() and step['evidence_ids']:step={**step,'status':'supported'}
         steps.append({'step_id':i,**step})
     v={'status':values[n],'steps':steps,'breakpoint':values[n+1],'final_evidence_ids':values[n+2],'final_answer':values[n+3]}
     if not isinstance(v,dict) or set(v)!={'status','steps','final_answer','final_evidence_ids','breakpoint'}:raise JointProtocolError('fields')
@@ -60,7 +62,9 @@ class JointChainRepairRunner:
         for i in range(budget+1):
             aliases={f'p{j+1}':p for j,p in enumerate(contexts)}
             data={'query':query,'sub_queries':sub_queries,'contexts':[{'id':k,'text':p.text} for k,p in aliases.items()],'retrieval_attempts':attempts,'retrieval_budget_remaining':budget-i}
-            messages=[{'role':'user','content':prompt_template.substitute(input_json=json.dumps(data,ensure_ascii=False))}]
+            round_prompt_template=Template('$base\nThis item has EXACTLY $count subquestions. Output exactly these step labels, no extra or missing steps: $labels. Then Status, Breakpoint, FinalEvidence, FinalAnswer. Subquery answers may be strings or string lists; supported steps need valid citations.')
+            rendered=round_prompt_template.substitute(base=prompt_template.substitute(input_json=json.dumps(data,ensure_ascii=False)),count=len(sub_queries),labels=', '.join('Step '+str(j+1) for j in range(len(sub_queries))))
+            messages=[{'role':'user','content':rendered}]
             self.emit({'kind':'joint_request','round':i,'messages':messages,'context_ids':[p.id for p in contexts],'aliases':{k:p.id for k,p in aliases.items()}})
             raw,usage=self.judge(messages)
             try:v=parse_joint_chain_response(raw,len(sub_queries),set(aliases))
