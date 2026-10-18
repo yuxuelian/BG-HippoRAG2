@@ -228,3 +228,11 @@ for judgment_index in range(budget + 1):
 4. 默认不额外做独立seed、重新阅读或最终整合调用；异常恢复另计。
 
 其余默认遵循本文件；确认后才进入独立实现与实验，不覆盖旧DSRR。
+
+## 14. 最新用户确认：JCR命名及强制行协议（覆盖第6节JSON传输建议）
+
+方案名JCR（Joint Chain Repair，整链断点修复）。每轮即使全可回答，也必须逐行输出所有子问题的短答案及证据，再输出状态/断点/最终引用，最后一行才FinalAnswer。每行值是JSON，整体不是JSON对象。先子答案后最终答案用于显式组织整链依赖，不保证天然提升推理质量。
+
+传输标签按顺序：Step 1…Step n、Status、Breakpoint、FinalEvidence、FinalAnswer；严格校验顺序/字段/引用。内部仍转换为结构化dict保持状态机不变。few-shot完整演示全链成功、第二步缺失、第一步缺失、补全后重输出全链、比较题；不请求长篇推理轨迹。全部在user prompt_template内。
+
+旧JSON首轮任务已停止，历史产物保留不混用；新行协议owner joint-chain-repair-lines-20261018-v1，重新smoke1/100。协议测试9项通过。旧DSRR不改。
