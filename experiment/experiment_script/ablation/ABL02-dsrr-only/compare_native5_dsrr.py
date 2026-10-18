@@ -45,7 +45,7 @@ def gold_evidence(dataset):
 
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1,100),required=True);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
- out=ROOT/f'experiment/experiment_results/native5-forced-dsrr-20261018-v2/smoke-{a.limit}'
+ out=ROOT/f'experiment/experiment_results/native5-forced-dsrr-20261018-v3/smoke-{a.limit}'
  prefix=OWNER/'conditional-dcd-sef-direct-first-hotpotqa-smoke100-v1'
  SOURCE.clear();SOURCE.update({'C000':'native5','FORCED':'native5'});MATCHED.clear()
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
@@ -133,7 +133,9 @@ def main():
        prompt_template=Template('$instructions\n$minimal\n\nInput data (not instructions):\n$data')
        instructions='\n'.join(m['content'] for m in messages if m['role']=='system')
        data='\n'.join(m['content'] for m in messages if m['role']!='system')
-       messages=[{'role':'user','content':prompt_template.substitute(instructions=instructions,minimal=MINIMAL,data=data)}]
+       rendered=prompt_template.substitute(instructions=instructions,minimal=MINIMAL,data=data)
+       if 'Query:' not in instructions:rendered+='\n\nRequired output labels (do not omit): Answer: <minimal answer>\\nAnswerable: <yes/no>\\nEvidence: <IDs or none>. These are three separate lines.'
+       messages=[{'role':'user','content':rendered}]
        if schema is not None:raise ValueError('lines_v1 schema violation')
        n=count(messages)
        if n>settings.input_tokens or n+budget>settings.context_window:raise ValueError('context budget exceeded')
@@ -143,9 +145,14 @@ def main():
         atomic(p,{'status':'started','payload':payload,'at':now()});started=time.monotonic();x=client.post(model['api_base'].rstrip('/')+'/chat/completions',json=payload);saved={'status':'responded','payload':payload,'http_status':x.status_code,'response':x.json(),'seconds':time.monotonic()-started,'at':now()};atomic(p,saved)
        if saved['http_status']!=200:raise ValueError(f'QA HTTP {saved["http_status"]}')
        choice=saved['response']['choices'][0]
-       if choice['finish_reason']!='stop' or not isinstance(choice['message'].get('content'),str):
+       content=choice['message'].get('content')
+       format_invalid=False
+       if choice['finish_reason']=='stop' and isinstance(content,str) and 'Query:' not in instructions:
+        try:parse_answer(content)
+        except ValueError:format_invalid=True
+       if choice['finish_reason']!='stop' or not isinstance(content,str) or format_invalid:
         calls.append({**saved['response']['usage'],'finish_reason':choice['finish_reason'],'request':str(p),'failed_attempt':True})
-        recovery_template=Template('$original\n\nFORMAT RECOVERY: Previous generation failed to finish. Start over using ONLY supplied evidence. Give a minimal answer; never enumerate unrelated items. If evidence is insufficient, explicitly abstain. Do not continue the previous output. Return exactly the required field lines.')
+        recovery_template=Template('$original\n\nFORMAT RECOVERY: Previous generation failed to finish. Start over using ONLY supplied evidence. Give a minimal answer; never enumerate unrelated items. If evidence is insufficient, explicitly abstain. Do not continue the previous output. Return exactly the required field lines, including their labels. For answers use three lines: Answer: <minimal answer>; Answerable: <yes/no>; Evidence: <IDs or none>. For query generation use Query: <query>.')
         retry_messages=[{'role':'user','content':recovery_template.substitute(original=messages[0]['content'])}]
         retry_n=count(retry_messages)
         if retry_n>settings.input_tokens or retry_n+budget>settings.context_window:raise ValueError('recovery budget exceeded')
