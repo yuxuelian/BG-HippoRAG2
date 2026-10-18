@@ -1,0 +1,9 @@
+# 最小答案约束下三路DSRR比较
+
+授权：用户要求恢复一致最小答案约束，并比较直接QA/强制DSRR/direct-first DSRR。rollback04e749a。新提示词启动新smoke1→100；无新full授权，不直接1000。HotpotQA固定canonical prefix，三arm串行workers10，一个只读索引。
+
+C000 direct_only；C001 direct_first；FORCED不运行direct probe，执行同一qa_rescue修复版分解链。三arm全部在真实模型system输入追加同一最小答案要求，只允许必要名字/地点/日期/数字/YesNo，不完整句、解释、重复问题；保留必要限定词/单位，40词原上限不变，不在输出后用Gold或字符串规则剪答案。子问题/整合/fallback也统一约束。FORCED是当前engine强制链，不冒充历史旧engine完全复现。
+
+初始同Native20历史快照，分解现成，SEF/DCD关，无新外部分解。Qwen loopback9999/nonthinking/temp0/output2000/input8000/window12288/40calls，每步3检索。同配置新direct baseline一次建立，旧prompt baseline不混用。1+100共101题*81=8181逻辑QA/seed调用上界；补检索fact rerank另外最多2424，embedding/tokenizer另计。无HTTP自动重试，保存每题/请求并可恢复。
+
+输出owner experiment/experiment_results/minimal-answer-three-way-dsrr-20261018-v1。源码复制入owner执行，不改历史结果。依修订Gold政策允许加载完整记录，但仅问题/段落/分解输入运行，Gold不参与运行决策。统计EM/F1/证据/calls/tokens/触发/逐题差；质量下降先审计，不以test Gold调prompt。selection=hold，smoke100之后人工审批full。
