@@ -31,3 +31,6 @@ D 最终整合使用短历史及其引用的原始支持段落，无法支持时
 - [ ] C实现、smoke1/100、裁判与审计
 - [ ] D实现、smoke1/100、裁判与审计
 - [ ] 最终优化报告及逐要求复核
+
+## A本地100题完成，待语义审批
+freeze7e439ca；smoke1通过，smoke100 FORCED100/100、0failed/duplicates，peak10。总token581041较原655649少74608（11.3793%）；calls403 vs429；EM61 vs62（direct58），FCR88 vs89。10题答案变化，产物answer-change-audit.json。不能凭节省晋升：EM有1pp下降，语义尚未评分（dry-run39新外部请求），需裁判与退化审计后决定是否累积A到B。用户尚未批准400调用预算，0新增外部调用。
