@@ -36,3 +36,6 @@ rollback28f2e78，最终71e5d2e，全部需求机制独立实现（quotes/长see
 
 ## R4 span协议修复
 最终aeb830a，v5固定100完整、protocol6、EM57、共同97语义80.9278vsdirect81.1031、token303015；hold不full。原文span回填331条/13次+3审计通过。报告docs/jcr-r4-repair-comparison.md。
+
+## R5保质修复最终验收v12
+freeze fd29449；固定HotpotQA100，78/78原语义满分无回退，22失败题12题提升（≥10），共同97题语义92.78%、全100题90.00%、EM64、token549821/calls236、剩余protocol_error2、Gold冲突3。满足用户88%与不回退要求；非独立泛化，3冲突未解决，full未跑。报告docs/jcr-r5-final-verification.md。

@@ -1102,3 +1102,10 @@ R1 02c0be7 / R2 25dcb67，Hotpot100每项完整，direct/旧judge复用。共同
 | 2026-10-18 | JCR-R4-v5 | smoke-1 | 1/1 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R4-spans-20261018-v5/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R4-spans-20261018-v5/smoke-1 | aeb830a | hold; protocol failures explicitly counted |
 
 | 2026-10-18 | JCR-R4-v5 | smoke-100 | 100/100 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R4-spans-20261018-v5/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R4-spans-20261018-v5/smoke-100 | aeb830a | hold; protocol failures explicitly counted |
+
+## R5保质修复最终验收v12
+freeze fd29449；固定HotpotQA100，78/78原语义满分无回退，22失败题12题提升（≥10），共同97题语义92.78%、全100题90.00%、EM64、token549821/calls236、剩余protocol_error2、Gold冲突3。满足用户88%与不回退要求；非独立泛化，3冲突未解决，full未跑。报告docs/jcr-r5-final-verification.md。
+
+| 2026-10-18 | JCR-R5-v12 | smoke-1 | 1/1 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R5-preserve-20261018-v12/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R5-preserve-20261018-v12/smoke-1 | fd29449 | passed: 78/78 retained, 12/22 improved, 92.78% common97 |
+
+| 2026-10-18 | JCR-R5-v12 | smoke-100 | 100/100 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R5-preserve-20261018-v12/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R5-preserve-20261018-v12/smoke-100 | fd29449 | passed: 78/78 retained, 12/22 improved, 92.78% common97 |
