@@ -226,6 +226,8 @@ class BaseConfig:
     )
     
     # Opt-in online sequential QA; legacy QA remains available for reproduction.
+    jcr_enabled: bool = False
+    jcr_subqueries: Optional[dict] = None
     sequential_rescue_enabled: bool = False
     planner_model_name: Optional[str] = None
     planner_base_url: Optional[str] = None
@@ -408,6 +410,14 @@ class BaseConfig:
     
     
     def __post_init__(self):
+        if type(self.jcr_enabled) is not bool:
+            raise ValueError('jcr_enabled must be boolean')
+        if self.jcr_enabled:
+            if self.sequential_rescue_enabled or self.sef_enabled or self.qa_dense_top_k:
+                raise ValueError('JCR cannot be combined with legacy rescue, SEF or Dense augmentation')
+            if not self.qa_tokenizer_url or not isinstance(self.jcr_subqueries, dict):
+                raise ValueError('JCR requires exact tokenizer URL and precomputed subqueries mapping')
+
         self.validate()
 
     def validate(self) -> None:

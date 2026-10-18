@@ -1183,6 +1183,10 @@ class HippoRAG:
         ensure_list_input(queries, "queries")
         if not queries:
             return [], [], []
+        if getattr(self.global_config, 'jcr_enabled', False):
+            from .jcr_adapter import run_jcr
+            results = [run_jcr(self, solution) for solution in queries]
+            return tuple(list(values) for values in zip(*results))
         if getattr(self.global_config, 'sequential_rescue_enabled', False):
             from .qa_rescue_adapter import HippoRescueAdapter
             from concurrent.futures import ThreadPoolExecutor
@@ -1214,7 +1218,10 @@ class HippoRAG:
             # Keep the final graph/PPR top-k and merge it with an independently
             # ranked dense top-k.  Exact passage duplicates are removed while
             # preserving the graph result order first.
-            retrieved_passages = self._get_qa_passages(query_solution)
+            # Native QA path: exact upstream slicing, no extension selection.
+            if self.global_config.sef_enabled or self.global_config.qa_dense_top_k:
+                raise ValueError('Native QA forbids SEF/Dense evidence modification')
+            retrieved_passages = query_solution.docs[:self.global_config.qa_top_k]
 
             prompt_user = ''
             for passage in retrieved_passages:
