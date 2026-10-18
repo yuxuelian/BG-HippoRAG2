@@ -29,7 +29,7 @@ def parse_joint_chain_response(raw,n,ids):
     def refs(xs):
         if not isinstance(xs,list) or any(not isinstance(k,str) or k not in ids for k in xs):raise JointProtocolError('citation')
     for i,s in enumerate(v['steps'],1):
-        if not isinstance(s,dict) or set(s)!={'step_id','status','answer','evidence_ids'} or type(s['step_id'])is not int or s['step_id']!=i:raise JointProtocolError('step ID')
+        if not isinstance(s,dict) or set(s)!={'step_id','status','answer','evidence_ids','evidence_quotes'} or type(s['step_id'])is not int or s['step_id']!=i:raise JointProtocolError('step ID')
         if s['status'] not in ('supported','missing','blocked','conflict'):raise JointProtocolError('step status')
         refs(s['evidence_ids'])
         if s['status']=='supported':
