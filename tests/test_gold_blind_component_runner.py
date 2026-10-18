@@ -10,7 +10,8 @@ def test_runner_requires_runtime_projection_and_does_not_open_enriched_sources()
     assert "SNAPSHOT=" not in SOURCE
 
 
-def test_native_top_x_is_retrieved_to_exact_per_query_count():
-    assert "adapter.branches(info['question'],requested_k,0,round_number=0)" in SOURCE
+def test_native_top_x_uses_exact_projected_native_prefix():
+    assert "native_top30=info['native_top30']" in SOURCE
     assert "Native Top-x unavailable" in SOURCE
-    assert "len(native_extra)!=requested_k" in SOURCE
+    assert "keys=native_top30[:requested_k]" in SOURCE
+    assert "adapter.branches(info['question'],requested_k,0,round_number=0)" not in SOURCE

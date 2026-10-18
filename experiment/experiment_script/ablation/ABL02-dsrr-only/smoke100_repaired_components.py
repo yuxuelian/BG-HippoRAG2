@@ -58,14 +58,16 @@ def main():
  if len(rows)!=a.limit or len({row['id'] for row in rows})!=a.limit:raise ValueError('projection count or IDs invalid')
  prepared={}
  for row,projected in zip(rows,projection):
-  sources=projected['initial_contexts'];native=sources['native20'];dense=[key for key in sources['dense_top5'] if key not in native]
-  if not all(isinstance(key,str) and key.startswith('chunk-') for key in [*native,*dense]):raise ValueError('invalid projected passage key')
-  sef_accepted=set(sources['native20_sef']);native_sef=[*native[:15],*[key for key in native[15:] if key in sef_accepted]]
+  sources=projected['initial_contexts'];native=sources['native_top30'][:20];native_top30=sources['native_top30'];dense=[key for key in sources['dense_top5'] if key not in native]
+  if len(native_top30)<20 or not all(isinstance(key,str) and key.startswith('chunk-') for key in [*native_top30,*dense]):raise ValueError('invalid projected passage key')
+  # Historical SEF IDs only define accepted tail membership; the ordered pool is
+  # the same current sealed-index Native ranking used by every comparison arm.
+  sef_accepted=set(sources['historical_sef_accepted']);native_sef=[*native[:15],*[key for key in native[15:] if key in sef_accepted]]
   def merge_additive(base): return list(dict.fromkeys([*base,*dense]))
   selected={'C000':native,'C001':native,'C100':merge_additive(native),'C101':merge_additive(native),
             'C010':native_sef,'C011':native_sef,'C110':merge_additive(native_sef),'C111':merge_additive(native_sef)}
   base_context={arm:native for arm in ('C010','C011','C100','C101','C110','C111')}
-  prepared[row['id']]={'question':row['question'],'keys':selected,'base_context':base_context,'plan':projected['decomposed_questions']}
+  prepared[row['id']]={'question':row['question'],'keys':selected,'native_top30':native_top30,'base_context':base_context,'plan':projected['decomposed_questions']}
  arms=list(ARMS)
  contract={'experiment':'conditional-dcd-sef-direct-first-gold-blind','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'runtime_projection':str(a.runtime_projection.resolve()),'runtime_projection_sha256':runtime_projection_fingerprint([{k:v for k,v in row.items() if k in RUNTIME_FIELDS} for row in projection[:a.limit]]),'arms':arms,'dcd_policy':'conditional_additive_dense_after_explicit_abstention','sef_policy':'conditional_tail_filter_after_explicit_native_abstention','native_top_x_controls':{'NTX010':'C010','NTX110':'C110','policy':'same per-query initial K; native retrieved to exact K or fail'},'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'gold-blind runtime projection only','runtime_gold_access':'none_at_runtime'}
  fp=digest(contract)
@@ -103,9 +105,9 @@ def main():
       matched=load(out/MATCHED[arm]/'items'/f'{qid}.json')
       if matched.get('status')!='success' or matched.get('fingerprint')!=fp:raise ValueError('missing matched DCF control item')
       requested_k=len(matched['initial_context_ids'])
-      native_extra,_=adapter.branches(info['question'],requested_k,0,round_number=0)
-      if len(native_extra)!=requested_k:raise ValueError(f'Native Top-x unavailable: requested={requested_k}, actual={len(native_extra)}')
-      keys=[passage.id for passage in native_extra]
+      native_top30=info['native_top30']
+      if requested_k>len(native_top30):raise ValueError(f'Native Top-x unavailable: requested={requested_k}, available={len(native_top30)}')
+      keys=native_top30[:requested_k]
      else: keys=info['keys'][arm]
      passages=[Passage(key,rag.chunk_embedding_store.get_row(key)['content']) for key in keys]
      if not passages:raise ValueError('empty frozen context')
