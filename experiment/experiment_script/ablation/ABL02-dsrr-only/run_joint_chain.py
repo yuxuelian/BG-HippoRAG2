@@ -46,7 +46,7 @@ def gold_evidence(dataset):
 
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1,100),required=True);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
- out=ROOT/f'experiment/experiment_results/jcr-r6-pattern-20261018-v1/smoke-{a.limit}'
+ out=ROOT/f'experiment/experiment_results/jcr-r7-quote-20261018-v1/smoke-{a.limit}'
  prefix=OWNER/'conditional-dcd-sef-direct-first-hotpotqa-smoke100-v1'
  SOURCE.clear();SOURCE.update({'JOINT':'native5'});MATCHED.clear()
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
@@ -130,6 +130,14 @@ def main():
       def emit(e):events.append(e);atomic(out/arm/'traces'/f'{qid}.json',{'fingerprint':fp,'events':events})
       def count(messages):
        x=client.post('http://127.0.0.1:12030/tokenize',json={'model':model['chat_model'],'messages':messages,'add_generation_prompt':True,'chat_template_kwargs':body['chat_template_kwargs']});x.raise_for_status();return x.json()['count']
+      def quote_supported(text):
+       # Ellipsis-separated fragments must each appear verbatim; no fuzzy match.
+       if not isinstance(text,str) or not text.strip():return False
+       parts=[' '.join(frag.split()) for frag in text.split('...')]
+       parts=[x for x in parts if x]
+       if not parts:return False
+       pool=[' '.join(q.text.split()) for q in final]
+       return all(any(x in body for body in pool) for x in parts)
       def judge(messages):
        n=count(messages);budget=int(model['max_tokens'])
        if n>settings.input_tokens or n+budget>settings.context_window:raise ValueError('context_budget_exceeded')
@@ -172,7 +180,7 @@ def main():
        if isinstance(answer,dict):
         proposed=answer.get('answer');quote=answer.get('evidence_quote','');constraint=answer.get('violated_constraint','')
         covered=(isinstance(quote,str) and isinstance(result['answer'],str) and ' '.join(quote.split()).lower() in ' '.join(result['answer'].split()).lower())
-        valid_change=(not covered and (answer.get('change_required') is True or (result['answer']=='Unknown' and isinstance(proposed,str) and proposed!='Unknown')) and isinstance(quote,str) and bool(quote.strip()) and any(' '.join(quote.split()) in ' '.join(p.text.split()) for p in final) and (result['answer']=='Unknown' or (isinstance(constraint,str) and bool(constraint.strip()))))
+        valid_change=(not covered and (answer.get('change_required') is True or (result['answer']=='Unknown' and isinstance(proposed,str) and proposed!='Unknown')) and quote_supported(quote) and (result['answer']=='Unknown' or (isinstance(constraint,str) and bool(constraint.strip()))))
         events.append({'kind':'verification_change_contract','response':answer,'accepted':valid_change})
         answer=proposed if valid_change else result['answer']
        if not isinstance(answer,str) or not answer.strip() or len(answer.split())>40:raise ValueError('verification answer')
