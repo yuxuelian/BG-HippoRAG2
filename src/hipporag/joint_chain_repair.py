@@ -62,7 +62,14 @@ class JointChainRepairRunner:
             data={'query':query,'sub_queries':sub_queries,'contexts':[{'id':k,'text':p.text} for k,p in aliases.items()],'retrieval_attempts':attempts,'retrieval_budget_remaining':budget-i}
             messages=[{'role':'user','content':prompt_template.substitute(input_json=json.dumps(data,ensure_ascii=False))}]
             self.emit({'kind':'joint_request','round':i,'messages':messages,'context_ids':[p.id for p in contexts],'aliases':{k:p.id for k,p in aliases.items()}})
-            raw,usage=self.judge(messages);v=parse_joint_chain_response(raw,len(sub_queries),set(aliases));self.emit({'kind':'joint_response','round':i,'result':v,'usage':usage})
+            raw,usage=self.judge(messages)
+            try:v=parse_joint_chain_response(raw,len(sub_queries),set(aliases))
+            except (ValueError,TypeError,KeyError) as error:
+                self.emit({'kind':'protocol_recovery','round':i,'error':str(error),'raw':raw})
+                recovery_template=Template('$original\n\nProtocol correction: $error. Rewrite ALL required lines. For need_retrieval, FinalEvidence MUST be [] and FinalAnswer null. A step with missing required facts must be missing, not supported. Select the earliest executable missing step. Keep all evidence and never guess. Previous invalid response:\n$previous')
+                retry=[{'role':'user','content':recovery_template.substitute(original=messages[0]['content'],error=str(error),previous=raw)}]
+                raw,usage=self.judge(retry);v=parse_joint_chain_response(raw,len(sub_queries),set(aliases))
+            self.emit({'kind':'joint_response','round':i,'result':v,'usage':usage})
             if v['status']=='answered':reason='answered';break
             if v['status']=='unresolved':reason='unresolved';break
             if i==budget:reason='budget_exhausted';break

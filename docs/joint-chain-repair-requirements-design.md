@@ -236,3 +236,6 @@ for judgment_index in range(budget + 1):
 传输标签按顺序：Step 1…Step n、Status、Breakpoint、FinalEvidence、FinalAnswer；严格校验顺序/字段/引用。内部仍转换为结构化dict保持状态机不变。few-shot完整演示全链成功、第二步缺失、第一步缺失、补全后重输出全链、比较题；不请求长篇推理轨迹。全部在user prompt_template内。
 
 旧JSON首轮任务已停止，历史产物保留不混用；新行协议owner joint-chain-repair-lines-20261018-v1，重新smoke1/100。协议测试9项通过。旧DSRR不改。
+
+## v2运行协议恢复登记
+lines-v1 smoke1通过，100阶段need_retrieval输出FinalEvidence非空/缺失步骤标supported，严格校验停止。v2允许每轮最多一次错误反馈恢复，原输入及无Gold原响应重写全部行；恢复仍失败停止。最多14次QA判断HTTP/题（7正常+7恢复），总token含失败与恢复。新owner lines-v2，固定smoke1/100重启；旧输出保留。
