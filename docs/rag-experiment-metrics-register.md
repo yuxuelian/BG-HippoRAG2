@@ -1060,3 +1060,15 @@ Paper table Panel B and context/prompt-token table contain only this 100-questio
 | 2026-10-18 | dsrr-token-opt-A | smoke-1 | 1/1 FORCED | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-A-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-A-20261018-v1/smoke-1 | 7e439ca; baseline reused read-only | completed local; semantic pending budget approval; hold |
 
 | 2026-10-18 | dsrr-token-opt-A | smoke-100 | 100/100 FORCED | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-A-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-A-20261018-v1/smoke-100 | 7e439ca; baseline reused read-only | completed local; semantic pending budget approval; hold |
+
+| 2026-10-18 | dsrr-token-opt-B | smoke-1 | 1/1 FORCED | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-B-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-B-20261018-v1/smoke-1 | frozen owner/scripts | completed; semantic audited; hold |
+
+| 2026-10-18 | dsrr-token-opt-B | smoke-100 | 100/100 FORCED | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-B-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-B-20261018-v1/smoke-100 | frozen owner/scripts | completed; semantic audited; hold |
+
+| 2026-10-18 | dsrr-token-opt-C | smoke-1 | 1/1 FORCED | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-C-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-C-20261018-v1/smoke-1 | frozen owner/scripts | completed; semantic audited; hold |
+
+| 2026-10-18 | dsrr-token-opt-C | smoke-100 | 100/100 FORCED | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-C-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-C-20261018-v1/smoke-100 | frozen owner/scripts | completed; semantic audited; hold |
+
+| 2026-10-18 | dsrr-token-opt-D | smoke-1 | 1/1 FORCED | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-D-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-D-20261018-v1/smoke-1 | frozen owner/scripts | completed; semantic audited; hold |
+
+| 2026-10-18 | dsrr-token-opt-D | smoke-100 | 100/100 FORCED | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-D-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/dsrr-token-opt-D-20261018-v1/smoke-100 | frozen owner/scripts | completed; semantic audited; hold |

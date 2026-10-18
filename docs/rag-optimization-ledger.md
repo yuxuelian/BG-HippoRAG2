@@ -20,3 +20,7 @@
 ## 2026-10-18 Gold实际数据流复核补充
 
 依据 `docs/historical-dsrr-gold-flow-audit.md`：冻结runner/DSRR链、300份分解来源、1653份实际请求核查通过，未发现Gold暴露或运行决策使用。此前Gold数据流audit_pending在此范围内解除；仅加载失败理由撤销。不是索引/候选构建全流程认证；Top-x比较缺陷独立保留，不自动推广champion或全量/显著性结论。
+
+## DSRR token A–D / goal8489b487
+
+Rollback84072e6，候选A7e439ca/B7146de8/Ce82ed38/Db4857a7，全部same Hotpot prefix100、Native5、10workers、direct与judge baseline只读复用；100/100四项。A reject，B/C/D hold，原champion不变。D保平均语义省2.97%但EM-1pp，不宣称严格保质；B省11.92%但语义-.52pp/EM-2。详见docs/dsrr-token-optimization-report.md及ignored audit路径。无full、runtime产物不提交。
