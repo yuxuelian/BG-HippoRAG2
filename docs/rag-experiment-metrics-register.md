@@ -1095,3 +1095,10 @@ R1 02c0be7 / R2 25dcb67，Hotpot100每项完整，direct/旧judge复用。共同
 | 2026-10-18 | JCR-R3-v4 | smoke-100 | 100/100 files; protocol errors retained | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R3-20261018-v4/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R3-20261018-v4/smoke-100 | frozen owner/scripts | rejected; see docs/jcr-r3-grounded-report.md |
 
 | 2026-10-18 | JCR-R3-v5 | smoke-100 | 100/100 files; protocol errors retained | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R3-20261018-v5/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R3-20261018-v5/smoke-100 | frozen owner/scripts | rejected; see docs/jcr-r3-grounded-report.md |
+
+## R4 span协议修复
+最终aeb830a，v5固定100完整、protocol6、EM57、共同97语义80.9278vsdirect81.1031、token303015；hold不full。原文span回填331条/13次+3审计通过。报告docs/jcr-r4-repair-comparison.md。
+
+| 2026-10-18 | JCR-R4-v5 | smoke-1 | 1/1 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R4-spans-20261018-v5/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R4-spans-20261018-v5/smoke-1 | aeb830a | hold; protocol failures explicitly counted |
+
+| 2026-10-18 | JCR-R4-v5 | smoke-100 | 100/100 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R4-spans-20261018-v5/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R4-spans-20261018-v5/smoke-100 | aeb830a | hold; protocol failures explicitly counted |

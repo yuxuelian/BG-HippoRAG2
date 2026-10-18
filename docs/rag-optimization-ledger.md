@@ -33,3 +33,6 @@ R1 02c0be7 / R2 25dcb67，Hotpot100每项完整，direct/旧judge复用。共同
 
 ## JCR R3 grounded/unseenTop3
 rollback28f2e78，最终71e5d2e，全部需求机制独立实现（quotes/长seed/knownmissing/+3/reintegrate统一恢复）；v5固定100，24次严格+3审计，EM52/语义70.9184vsdirect81.2959共同98/token349686，protocol22。reject不晋升，旧baseline/裁判复用，不full。schema/空白/fewshot修复与无效费用留痕见docs/jcr-r3-grounded-report.md。
+
+## R4 span协议修复
+最终aeb830a，v5固定100完整、protocol6、EM57、共同97语义80.9278vsdirect81.1031、token303015；hold不full。原文span回填331条/13次+3审计通过。报告docs/jcr-r4-repair-comparison.md。
