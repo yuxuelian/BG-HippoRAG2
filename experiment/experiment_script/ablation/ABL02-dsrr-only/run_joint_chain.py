@@ -7,7 +7,7 @@ Gold is read only after every requested runtime item is durably written.
 """
 import argparse, hashlib, json, threading, time, shutil, subprocess
 from string import Template
-from hipporag.joint_chain_repair import JointChainRepairRunner, prompt_template as joint_prompt_template
+from hipporag.joint_chain_repair_grounded import GroundedJointChainRepairRunner as JointChainRepairRunner, prompt_template as joint_prompt_template
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,7 +46,7 @@ def gold_evidence(dataset):
 
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1,100),required=True);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
- out=ROOT/f'experiment/experiment_results/joint-chain-repair-R2-20261018-v1/smoke-{a.limit}'
+ out=ROOT/f'experiment/experiment_results/joint-chain-repair-R3-20261018-v1/smoke-{a.limit}'
  prefix=OWNER/'conditional-dcd-sef-direct-first-hotpotqa-smoke100-v1'
  SOURCE.clear();SOURCE.update({'JOINT':'native5'});MATCHED.clear()
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
@@ -82,7 +82,7 @@ def main():
   if plan['id']!=row['id'] or plan['question']!=row['question'] or not plan.get('decomposed_questions'):raise ValueError(f'offline plan mismatch {row["id"]}')
   prepared[row['id']]={'question':row['question'],'keys':selected,'base_context':base_context,'dense_increment':dense_increment,'plan':plan['decomposed_questions']}
  arms=list(SOURCE)
- contract={'experiment':'joint-chain-repair','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'minimal_answer_instruction':MINIMAL,'configured_workers':a.workers,'runtime_gold_access':'loaded_but_not_exposed_or_used','cost_scope':'frozen initial retrieval plus live rescue','baseline':'reuse native5-v4 direct and forced; new joint prompt', 'joint_prompt_sha256':digest(joint_prompt_template.template), 'joint_engine_sha256':hashlib.sha256((ROOT/'src/hipporag/joint_chain_repair.py').read_bytes()).hexdigest()}
+ contract={'experiment':'joint-chain-repair','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'source_commit':subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip(),'minimal_answer_instruction':MINIMAL,'configured_workers':a.workers,'runtime_gold_access':'loaded_but_not_exposed_or_used','cost_scope':'frozen initial retrieval plus live rescue','baseline':'reuse native5-v4 direct and forced; new joint prompt', 'joint_prompt_sha256':digest(joint_prompt_template.template), 'joint_engine_sha256':hashlib.sha256((ROOT/'src/hipporag/joint_chain_repair_grounded.py').read_bytes()).hexdigest()}
  fp=digest(contract)
  if (out/'run-manifest.json').exists() and load(out/'run-manifest.json')!=contract:raise ValueError('output contract drift')
  if not (out/'run-manifest.json').exists():atomic(out/'run-manifest.json',contract)
@@ -147,8 +147,10 @@ def main():
        if not all(isinstance(usage.get(k),int) for k in ('prompt_tokens','completion_tokens','total_tokens')):raise ValueError('missing usage')
        meta={**usage,'request':str(p),'seconds':saved['seconds'],'finish_reason':choice['finish_reason']};calls.append(meta)
        return choice['message']['content'],meta
-      def retrieve_joint(seed,k,round_number):
-       native,dense=adapter.branches(seed,k,0,round_number)
+      def retrieve_joint(seed,k,round_number,existing):
+       native,dense=adapter.branches(seed,30,0,round_number)
+       native=[p for p in native if p.id not in existing][:3]
+       if len(native)!=3:raise ValueError("Native30 pool exhausted; cannot guarantee +3")
        atomic(out/arm/'retrieval'/qid/f'{round_number}.json',{'seed':seed,'passages':[vars(p) for p in native]})
        return native
       result=JointChainRepairRunner(judge,retrieve_joint,emit).run(info['question'],info['plan'],passages)
