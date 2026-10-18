@@ -9,3 +9,7 @@
 Gold Context Recall=去重召回ID与官方Gold ID交集/去重Gold ID数；分别算初始/最终工作上下文，不用召回数直接相除。示例10条Gold命中8条=.8；Gold为空报错，不给虚假0或1。指标只离线使用，不回流运行。
 
 结果独立owner experiment/experiment_results/semantic-metrics-v1/，原始答案/EM不修改。逐题断点按source/request/judge/prompt哈希匹配，成功裁判不重复调用。评估源码当前适配HotpotQA三路item schema，不宣称适配所有历史schema。rollback b61339b。
+
+## 提示词与鉴权修复v2
+
+用户要求任务提示词使用user而非system；含变量必须定义prompt_template并模板渲染。统一技能同步该规则。裁判改为单user消息，string.Template注入rubric与JSON，JSON内部$不递归渲染。新owner semantic-metrics-v2，旧请求保留不改。旧进程仅1个401失败请求，0成功；根因配置api_key为${ENV_NAME}，改按环境及common_config/.env数据解析引用，不执行shell、不打印secret。重启上限118、零自动重试，沿用用户明确重启授权。prompt变动不复用旧缓存。
