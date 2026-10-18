@@ -23,7 +23,17 @@ clear_outputs_and_logs.sh
 # Ignore the env file
 .env
 
+.claude
+.claude-plugin
+.commandcode
+.idea
+.pi
 .planning
+
+findings.md
+progress.md
+task_plan.md
+
 shared
 experiment_results
 archives
