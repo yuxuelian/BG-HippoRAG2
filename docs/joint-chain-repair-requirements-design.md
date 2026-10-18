@@ -242,3 +242,6 @@ lines-v1 smoke1通过，100阶段need_retrieval输出FinalEvidence非空/缺失�
 
 ## v3兼容性澄清
 v2恢复后need_retrieval仍携带有效FinalEvidence，原始请求保留。允许未完成状态保存有效引用（仍验证所有ID）；FinalAnswer必须null，不能晋升成功。prompt仍推荐空引用，解析允许有效中间provenance。此为传输兼容，不改变检索预算/成功判定。新v3重新1/100，不混用旧结果。
+
+## v4保守协议终止
+v3一次恢复后supported缺答案/引用仍失败。v4保持严格成功验证；恢复后仍非法则单题protocol_error/Unknown、成本和原响应完整保存，计入100题分母，报告单列协议错误，不把异常记成有效回答，也不漏题。新v4固定1/100验证；协议有误则不通过无错误质量门槛、不晋升。

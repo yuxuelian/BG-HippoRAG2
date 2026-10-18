@@ -68,7 +68,11 @@ class JointChainRepairRunner:
                 self.emit({'kind':'protocol_recovery','round':i,'error':str(error),'raw':raw})
                 recovery_template=Template('$original\n\nProtocol correction: $error. Rewrite ALL required lines. For need_retrieval, FinalEvidence MUST be [] and FinalAnswer null. A step with missing required facts must be missing, not supported. Select the earliest executable missing step. Keep all evidence and never guess. Previous invalid response:\n$previous')
                 retry=[{'role':'user','content':recovery_template.substitute(original=messages[0]['content'],error=str(error),previous=raw)}]
-                raw,usage=self.judge(retry);v=parse_joint_chain_response(raw,len(sub_queries),set(aliases))
+                raw,usage=self.judge(retry)
+                try:v=parse_joint_chain_response(raw,len(sub_queries),set(aliases))
+                except (ValueError,TypeError,KeyError) as second_error:
+                    self.emit({'kind':'protocol_failure','round':i,'error':str(second_error),'raw':raw})
+                    return {'answer':'Unknown','status':'protocol_error','context':contexts,'rescue_rounds':len(attempts),'judgments':i+1,'last_result':None,'fallback':False}
             self.emit({'kind':'joint_response','round':i,'result':v,'usage':usage})
             if v['status']=='answered':reason='answered';break
             if v['status']=='unresolved':reason='unresolved';break
