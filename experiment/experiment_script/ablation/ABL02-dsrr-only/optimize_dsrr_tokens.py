@@ -7,7 +7,7 @@ Gold is read only after every requested runtime item is durably written.
 """
 import argparse, hashlib, json, threading, time, shutil, subprocess
 from string import Template
-from token_input_policies import subquestion_working_set
+from token_input_policies import final_support_set
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
@@ -46,7 +46,7 @@ def gold_evidence(dataset):
 
 def main():
  ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1,100),required=True);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
- out=ROOT/f'experiment/experiment_results/dsrr-token-opt-C-20261018-v1/smoke-{a.limit}'
+ out=ROOT/f'experiment/experiment_results/dsrr-token-opt-D-20261018-v1/smoke-{a.limit}'
  prefix=OWNER/'conditional-dcd-sef-direct-first-hotpotqa-smoke100-v1'
  SOURCE.clear();SOURCE.update({'FORCED':'native5'});MATCHED.clear()
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
@@ -178,17 +178,16 @@ def main():
        final_content=conservative_abstention(choice['message']['content'])
        meta={**saved['response']['usage'],'finish_reason':choice['finish_reason'],'effective_thinking':False,'request':str(p)};calls.append(meta);return final_content,meta
       def llm(messages,schema,budget):
-       # Only answer/read-retry subquestions. Final, fallback and seed unchanged.
        data=json.loads(messages[-1]['content'])
-       eligible=('Query:' not in messages[0]['content'] and data.get('current_question')!=data.get('original_question'))
-       small=subquestion_working_set(data) if eligible else data
+       eligible=('Query:' not in messages[0]['content'] and data.get('current_question')==data.get('original_question') and bool(data.get('completed_qa')))
+       small=final_support_set(data) if eligible else data
        if small.get('context_all')==data.get('context_all'):return transport(messages,schema,budget)
        selected=[dict(m) for m in messages];selected[-1]['content']=json.dumps(small,ensure_ascii=False)
        raw,meta=transport(selected,schema,budget)
        try:parsed=parse_answer(raw)
        except ValueError:return raw,meta
        if not parsed['answerable']:
-        events.append({'event':'full_context_after_working_set_abstention'})
+        events.append({'event':'full_context_after_final_support_abstention'})
         return transport(messages,schema,budget)
        return raw,meta
       precheck=SequentialRescue(llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],base_passages,decomposed_questions=info['plan']) if optional_conditional else None
