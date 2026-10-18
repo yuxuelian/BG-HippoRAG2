@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Fixed-prefix DCD/SEF/DSRR + per-query Native Top-x ablation.
+
+The four initial evidence snapshots are frozen 2x2 outputs. DSRR uses repaired
+sequential rescue with direct-first activation; planner arrays are precomputed.
+Gold is read only after every requested runtime item is durably written.
+"""
+import argparse, hashlib, json, threading, time, shutil, subprocess
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+from pathlib import Path
+import httpx, yaml
+from hipporag import HippoRAG
+from hipporag.evaluation.qa_eval import QAExactMatch, QAF1Score
+from hipporag.line_qa_protocol import ANSWER_INSTRUCTION, parse_answer
+from hipporag.llm.openai_gpt import CacheOpenAI
+from hipporag.qa_rescue import Passage, RescueSettings, SequentialRescue, merge_passages
+from hipporag.qa_rescue_adapter import HippoRescueAdapter
+from hipporag.thinking_config import component_generation_body
+from hipporag.utils.config_utils import BaseConfig
+from runner_support import load_runtime_items, parse_sealed_index_config, resolve_paths, index_fingerprint
+
+ROOT=next(p for p in Path(__file__).resolve().parents if (p/'SEF').is_dir())
+OWNER=ROOT/'experiment/experiment_results/ablation/ABL02-dsrr-only'
+SNAPSHOT=ROOT/'experiment/experiment_results/dcfrag-end-to-end-2026-02-08/results/paired-2x2-sef-v3-threshold020-full-v1/full'
+# Component bit order: C (constant), DCD, SEF, DSRR.
+SOURCE={'C000':'native20','C001':'native20','C100':'native20+dense5','C101':'native20+dense5',
+        'C010':'native20-sef','C011':'native20-sef','C110':'native20-sef+dense5','C111':'native20-sef+dense5'}
+DSRR={'C001','C101','C011','C111'}
+# Native Top-x controls: x is the corresponding DCF arm's actual selected count.
+MATCHED={'NTX010':'C010','NTX110':'C110'}
+
+def now(): return datetime.now(timezone.utc).isoformat()
+def load(p): return json.loads(Path(p).read_text(encoding='utf8'))
+def digest(x): return hashlib.sha256(json.dumps(x,sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+def atomic(p,x):
+ p=Path(p);p.parent.mkdir(parents=True,exist_ok=True);t=p.with_suffix(p.suffix+'.tmp');t.write_text(json.dumps(x,ensure_ascii=False,indent=2)+'\n',encoding='utf8');t.replace(p)
+def gold_evidence(dataset):
+ out={}
+ for r in map(json.loads,(ROOT/f'experiment/shared/00_1000_query/{dataset}.official_gold_evidence.jsonl').read_text(encoding='utf8').splitlines()):
+  e=r.get('gold_evidence') or r['official_evidence'];out[r['id']]={'chunk-'+hashlib.md5((v['title']+'\n'+v['text']).encode()).hexdigest() for v in e['evidence']}
+ return out
+
+def main():
+ ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1000,),required=True);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
+ out=ROOT/'experiment/experiment_results/dsrr-only-direct-first-full-20261018-v1/full'
+ prefix=OWNER/'conditional-dcd-sef-direct-first-hotpotqa-smoke100-v1'
+ SOURCE.clear();SOURCE.update({'C000':'native20','C001':'native20'});MATCHED.clear()
+ model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
+ if model['chat_model']!='Qwen3.5-9B-AWQ-4bit' or not model['api_base'].startswith('http://127.0.0.1:') or body['enable_thinking']:raise ValueError('expected non-thinking loopback Qwen')
+ paths=resolve_paths(a.dataset);rows=load_runtime_items(paths['queries'],a.limit);plans=OWNER/f'decomposed-questions/items/{a.dataset}'
+ if load(SNAPSHOT/'native20'/a.dataset/'run-contract.json')['index_fingerprint']!=index_fingerprint(paths):raise ValueError('historical Native index drift')
+ prepared={}
+ for row in rows:
+  selected={}
+  snapshots={}
+  for source in ('native20','native20-sef','dcd-all'):
+   result=load(SNAPSHOT/source/a.dataset/'results'/f'{row["id"]}.json')
+   if result.get('query_id')!=row['id'] or result.get('question')!=row['question']:raise ValueError(f'snapshot identity mismatch {source}/{row["id"]}')
+   snapshots[source]=result
+  native=snapshots['native20']['final_context_passage_keys']
+  dense=[key for key in snapshots['dcd-all']['dense_rerank_top10_passage_keys'][:5] if key not in native]
+  # SEF remains a noise reducer but never removes the first 15 Native ranks.
+  # Its already-frozen threshold-0.2 decision only applies to the tail, so the
+  # quality guard does not use Gold labels or answer outcomes at runtime.
+  sef_accepted=set(snapshots['native20-sef']['final_context_passage_keys'])
+  native_sef=[*native[:15],*[key for key in native[15:] if key in sef_accepted]]
+  def merge_additive(base): return list(dict.fromkeys([*base,*dense]))
+  selected.update({'C000':native,'C001':native,'C100':merge_additive(native),'C101':merge_additive(native),
+                   'C010':native_sef,'C011':native_sef,'C110':merge_additive(native_sef),'C111':merge_additive(native_sef)})
+  # Every optional component starts after the same Native direct-answer probe.
+  # SEF can only remove tail noise after that probe explicitly abstains; DCD
+  # can only append Dense evidence after the appropriate previous probe abstains.
+  base_context={arm:native for arm in ('C010','C011','C100','C101','C110','C111')}
+  dense_increment={arm:[key for key in selected[arm] if key not in (native_sef if arm in ('C110','C111') else native)] for arm in ('C100','C101','C110','C111')}
+  for control,matched in MATCHED.items(): selected[control]=native[:len(selected[matched])]
+  plan=load(plans/f'{row["id"]}.json')
+  if plan['id']!=row['id'] or plan['question']!=row['question'] or not plan.get('decomposed_questions'):raise ValueError(f'offline plan mismatch {row["id"]}')
+  prepared[row['id']]={'question':row['question'],'keys':selected,'base_context':base_context,'dense_increment':dense_increment,'plan':plan['decomposed_questions']}
+ arms=list(SOURCE)
+ # Existing H0 and candidate prefix must match the complete frozen context.
+ old=load(prefix/'run-manifest.json')
+ if old['engine_sha256']!=hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest():raise ValueError('prefix engine drift')
+ for key,value in [('qa_model',model['chat_model']),('qa_endpoint',model['api_base']),('qa_body',body)]:
+  if old[key]!=value:raise ValueError('prefix model contract drift')
+ if old['ordered_ids_sha256']!=digest([r['id'] for r in rows[:100]]):raise ValueError('prefix ordering drift')
+ contract={'experiment':'conditional-dcd-sef-direct-first','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'arms':arms,'source_arms':SOURCE,'dcd_policy':'conditional_additive_dense_after_explicit_abstention','sef_policy':'conditional_tail_filter_after_explicit_native_abstention','native_top_x_controls':MATCHED,'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'precomputed arrays only','runtime_gold_access':'none_at_runtime'}
+ contract.update(stage='full',experiment='dsrr-only-direct-first-full',source_commit=subprocess.check_output(['git','rev-parse','HEAD'],text=True,cwd=ROOT).strip(),configured_workers=a.workers,prefix_manifest_sha256=hashlib.sha256((prefix/'run-manifest.json').read_bytes()).hexdigest(),baseline_snapshot_root=str(prefix/'C000'),baseline_comparability='same prefix IDs, Native20 IDs, model/body, engine; frozen historical retrieval replay',prefix_reuse=100,new_suffix_per_arm=900,model_retry_limit=0,cost_scope='initial Native20 replay plus live DSRR rescue retrieval')
+ fp=digest(contract)
+ old_fp=digest(old);copies=[]
+ for arm in arms:
+  for row in rows[:100]:
+   src=prefix/arm/'items'/f'{row["id"]}.json';dest=out/arm/'items'/src.name;x=load(src)
+   if x['status']!='success' or x['fingerprint']!=old_fp or x['initial_context_ids']!=prepared[row['id']]['keys'][arm]:raise ValueError('incompatible prefix item')
+   if not dest.exists():dest.parent.mkdir(parents=True,exist_ok=True);shutil.copyfile(src,dest)
+   if hashlib.sha256(src.read_bytes()).digest()!=hashlib.sha256(dest.read_bytes()).digest():raise ValueError('prefix copy hash mismatch')
+   copies.append({'arm':arm,'id':row['id'],'source':str(src),'destination':str(dest),'sha256':hashlib.sha256(src.read_bytes()).hexdigest()})
+ atomic(out/'prefix-copy-verification.json',copies)
+ if (out/'run-manifest.json').exists() and load(out/'run-manifest.json')!=contract:raise ValueError('output contract drift')
+ if not (out/'run-manifest.json').exists():atomic(out/'run-manifest.json',contract)
+ with httpx.Client(timeout=30,follow_redirects=False) as c:
+  r=c.get(model['api_base'].rstrip('/')+'/models');r.raise_for_status()
+  if model['chat_model'] not in [x['id'] for x in r.json()['data']]:raise ValueError('QA identity mismatch')
+  r=c.post('http://127.0.0.1:12030/tokenize',json={'model':model['chat_model'],'messages':[{'role':'user','content':'preflight'}],'add_generation_prompt':True,'chat_template_kwargs':body['chat_template_kwargs']});r.raise_for_status()
+  if type(r.json().get('count')) is not int:raise ValueError('tokenizer identity failure')
+ atomic(out/'preflight.json',{'at':now(),'contract_sha256':fp,'configured_workers':a.workers,'index_instances':1,'runtime_gold_access':'none_at_runtime'})
+ if a.preflight_only:print('PREFLIGHT PASS');return
+ cfg=parse_sealed_index_config(paths,a.dataset,out/'recognition-cache');cfg.qa_tokenizer_url='http://127.0.0.1:12030/tokenize';cfg.reranker_base_url='http://127.0.0.1:12002/v1';cfg.reranker_model_name='bge-reranker-v2-m3';cfg.llm_extra_body=body
+ settings=RescueSettings(answer_tokens=int(model['max_tokens']),seed_tokens=int(model['max_tokens']))
+ lock=threading.Lock();active=0;peak=0
+ with HippoRAG(global_config=cfg) as rag:
+  if not rag.ready_to_retrieve:rag.prepare_retrieval_objects()
+  runtime=CacheOpenAI.from_experiment_config(BaseConfig(llm_name=model['chat_model'],llm_base_url=model['api_base'],temperature=0,max_new_tokens=int(model['max_tokens']),max_retry_attempts=0,llm_extra_body=body,llm_cache_dir=str(out/'recognition-cache')));rag.qa_llm=runtime;rag.extraction_llm=runtime
+  if rag.rerank_filter is not None:rag.rerank_filter.llm_infer_fn=runtime.infer
+  try:
+   for arm in arms:
+    def one(row):
+     nonlocal active,peak
+     qid=row['id'];target=out/arm/'items'/f'{qid}.json'
+     if target.exists():
+      previous=load(target)
+      if previous.get('status')=='success' and previous.get('fingerprint') in (fp,old_fp) and previous.get('query_id')==qid:return
+      raise ValueError(f'incompatible prior item {target}')
+     with lock:active+=1;peak=max(peak,active)
+     client=httpx.Client(timeout=240,follow_redirects=False);adapter=HippoRescueAdapter(rag);calls=[];events=[];info=prepared[qid]
+     if arm in MATCHED:
+      # Consume the already completed matching DCF item. This makes x the
+      # per-query *actual* initial context count after conditional DCD/SEF,
+      # rather than a dataset average or prospective pool size.
+      matched=load(out/MATCHED[arm]/'items'/f'{qid}.json')
+      if matched.get('status')!='success' or matched.get('fingerprint')!=fp:raise ValueError('missing matched DCF control item')
+      keys=info['keys']['C000'][:len(matched['initial_context_ids'])]
+     else: keys=info['keys'][arm]
+     passages=[Passage(key,rag.chunk_embedding_store.get_row(key)['content']) for key in keys]
+     if not passages:raise ValueError('empty frozen context')
+     # Optional DCD/SEF effects are conditional. All optional arms first use
+     # Native20; only explicit abstention activates filtered and/or Dense text.
+     optional_conditional=arm in info['base_context']
+     base_passages=[Passage(key,rag.chunk_embedding_store.get_row(key)['content']) for key in info['base_context'][arm]] if optional_conditional else passages
+     if not base_passages:raise ValueError('empty base context')
+     try:
+      def emit(e):events.append(e);atomic(out/arm/'traces'/f'{qid}.json',{'fingerprint':fp,'events':events})
+      def count(messages):
+       x=client.post('http://127.0.0.1:12030/tokenize',json={'model':model['chat_model'],'messages':messages,'add_generation_prompt':True,'chat_template_kwargs':body['chat_template_kwargs']});x.raise_for_status();return x.json()['count']
+      def llm(messages,schema,budget):
+       if schema is not None:raise ValueError('lines_v1 schema violation')
+       n=count(messages)
+       if n>settings.input_tokens or n+budget>settings.context_window:raise ValueError('context budget exceeded')
+       payload={**body,'model':model['chat_model'],'messages':messages,'temperature':0,'max_tokens':budget};p=out/'requests'/f'{digest(payload)}.json'
+       if p.exists():saved=load(p);assert saved['status']=='responded' and saved['payload']==payload
+       else:
+        atomic(p,{'status':'started','payload':payload,'at':now()});started=time.monotonic();x=client.post(model['api_base'].rstrip('/')+'/chat/completions',json=payload);saved={'status':'responded','payload':payload,'http_status':x.status_code,'response':x.json(),'seconds':time.monotonic()-started,'at':now()};atomic(p,saved)
+       if saved['http_status']!=200:raise ValueError(f'QA HTTP {saved["http_status"]}')
+       choice=saved['response']['choices'][0]
+       if choice['finish_reason']!='stop' or not isinstance(choice['message'].get('content'),str):raise ValueError('incomplete QA output')
+       meta={**saved['response']['usage'],'finish_reason':choice['finish_reason'],'effective_thinking':False,'request':str(p)};calls.append(meta);return choice['message']['content'],meta
+      precheck=SequentialRescue(llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],base_passages,decomposed_questions=info['plan']) if optional_conditional else None
+      active_passages=passages if precheck is None or not precheck.get('direct_answered') else base_passages
+      if precheck is not None and precheck.get('direct_answered'):
+       result=precheck;answer=result['answer'];final=base_passages
+      elif arm in DSRR:
+       def retrieve(seed,round_number):
+        p=out/arm/'retrieval'/qid/f'{digest({"seed":seed,"round":round_number})}.json'
+        if p.exists():return [Passage(**v) for v in load(p)['passages']]
+        native,dense=adapter.branches(seed,10,0,round_number);extra=merge_passages(native,dense);atomic(p,{'seed':seed,'round':round_number,'passages':[vars(v) for v in extra]});return extra
+       result=SequentialRescue(llm,retrieve,count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_first=True).run(info['question'],active_passages,decomposed_questions=info['plan']);answer=result['answer'];final=result['context']
+      else:
+       # The DSRR-off control uses the exact same direct-first request contract;
+       # the only difference is that an explicit abstention does not enter the chain.
+       result=SequentialRescue(llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],active_passages,decomposed_questions=info['plan'])
+       answer=result['answer'];final=active_passages
+      atomic(target,{'status':'success','fingerprint':fp,'query_id':qid,'question':info['question'],'arm':arm,'answer':answer,'initial_context_ids':[p.id for p in active_passages],'context_ids':[p.id for p in final],'initial_context_characters':sum(len(p.text) for p in active_passages),'calls':calls,'events':events,'result':{**result,'context':[vars(p) for p in final]},'runtime_gold_access':'none_at_runtime'})
+     finally:
+      client.close();adapter.close()
+      with lock:active-=1
+    with ThreadPoolExecutor(max_workers=a.workers) as ex:list(ex.map(one,rows))
+  finally:runtime.close()
+ # Offline-only scoring.
+ answers={}
+ for r in map(json.loads,(ROOT/f'experiment/shared/00_1000_query/{a.dataset}.jsonl').read_text(encoding='utf8').splitlines()):
+  v=r.get('answers',r.get('answer'));answers[r['id']]=v if isinstance(v,list) else [v]
+ evidence=gold_evidence(a.dataset);summary={'experiment':contract['experiment'],'dataset':a.dataset,'stage':contract['stage'],'requested':a.limit,'configured_workers':a.workers,'peak_active_items':peak,'contract_sha256':fp,'runtime_gold_access':'none_at_runtime','arms':{}}
+ for arm in arms:
+  items=[load(out/arm/'items'/f'{r["id"]}.json') for r in rows];pred=[x['answer'] for x in items];refs=[answers[x['query_id']] for x in items];em=QAExactMatch().calculate_metric_scores(refs,pred)[0];f1=QAF1Score().calculate_metric_scores(refs,pred)[0]
+  s={'completed':len(items),'failed':0,'duplicates':0,**em,**f1,'calls':sum(len(x['calls']) for x in items),'rescue_rounds':sum(x['result'].get('rescue_rounds',0) for x in items),'fallback':sum(bool(x['result'].get('fallback')) for x in items),'direct_answered':sum(bool(x['result'].get('direct_answered')) for x in items),'runtime_gold_access':'none_at_runtime','avg_initial_k':sum(len(x['initial_context_ids']) for x in items)/len(items),'avg_initial_context_characters':sum(x['initial_context_characters'] for x in items)/len(items)}
+  for k in ('prompt_tokens','completion_tokens','total_tokens'):s[k]=sum(c.get(k,0) for x in items for c in x['calls'])
+  for k in (1,2,5):s[f'recall_at_{k}']=sum(len(set(x['context_ids'][:k])&evidence[x['query_id']])/len(evidence[x['query_id']]) for x in items)/len(items)
+  s['coverage_at_5']=s['recall_at_5'];s['full_support_at_5']=sum(evidence[x['query_id']]<=set(x['context_ids'][:5]) for x in items)/len(items);s['fcr']=sum(evidence[x['query_id']]<=set(x['context_ids']) for x in items)/len(items);summary['arms'][arm]=s
+ atomic(out/f'summary-{a.limit}.json',summary);print(json.dumps(summary,ensure_ascii=False,indent=2))
+if __name__=='__main__':main()
