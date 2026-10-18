@@ -28,6 +28,7 @@ OWNER=ROOT/'experiment/experiment_results/ablation/ABL02-dsrr-only'
 DSRR={'C001','C101','C011','C111'}
 # Native Top-x controls: x is the corresponding DCF arm's actual selected count.
 MATCHED={'NTX010':'C010','NTX110':'C110'}
+ARMS=('C000','C001','C100','C101','C010','C011','C110','C111','NTX010','NTX110')
 
 def now(): return datetime.now(timezone.utc).isoformat()
 def load(p): return json.loads(Path(p).read_text(encoding='utf8'))
@@ -65,7 +66,7 @@ def main():
             'C010':native_sef,'C011':native_sef,'C110':merge_additive(native_sef),'C111':merge_additive(native_sef)}
   base_context={arm:native for arm in ('C010','C011','C100','C101','C110','C111')}
   prepared[row['id']]={'question':row['question'],'keys':selected,'base_context':base_context,'plan':projected['decomposed_questions']}
- arms=list(SOURCE)+list(MATCHED)
+ arms=list(ARMS)
  contract={'experiment':'conditional-dcd-sef-direct-first-gold-blind','dataset':a.dataset,'stage':f'smoke-{a.limit}','ordered_ids_sha256':digest([r['id'] for r in rows]),'runtime_projection':str(a.runtime_projection.resolve()),'runtime_projection_sha256':runtime_projection_fingerprint([{k:v for k,v in row.items() if k in RUNTIME_FIELDS} for row in projection[:a.limit]]),'arms':arms,'dcd_policy':'conditional_additive_dense_after_explicit_abstention','sef_policy':'conditional_tail_filter_after_explicit_native_abstention','native_top_x_controls':{'NTX010':'C010','NTX110':'C110','policy':'same per-query initial K; native retrieved to exact K or fail'},'dsrr_arms':sorted(DSRR),'direct_first':True,'repair_mode':True,'output_protocol':'lines_v1','qa_model':model['chat_model'],'qa_endpoint':model['api_base'],'qa_body':body,'engine_sha256':hashlib.sha256((ROOT/'src/hipporag/qa_rescue.py').read_bytes()).hexdigest(),'script_sha256':hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),'offline_decomposition':'gold-blind runtime projection only','runtime_gold_access':'none_at_runtime'}
  fp=digest(contract)
  if (out/'run-manifest.json').exists() and load(out/'run-manifest.json')!=contract:raise ValueError('output contract drift')
