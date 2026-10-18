@@ -83,7 +83,7 @@ class GroundedJointChainRepairRunner:
                             if not isinstance(quotes,list):raise JointProtocolError('quotes type')
                             if st['status']=='supported' and not quotes:raise JointProtocolError('missing verbatim support')
                             for q in quotes:
-                                if not isinstance(q,dict) or set(q)!={'id','quote'} or q['id'] not in st['evidence_ids'] or not isinstance(q['quote'],str) or not q['quote'].strip() or q['quote'] not in aliases[q['id']].text:raise JointProtocolError('quote not literal cited text')
+                                if not isinstance(q,dict) or set(q)!={'id','quote'} or q['id'] not in st['evidence_ids'] or not isinstance(q['quote'],str) or not q['quote'].strip() or ' '.join(q['quote'].split()) not in ' '.join(aliases[q['id']].text.split()):raise JointProtocolError('quote not literal cited text')
                         self.emit({'kind':'joint_response','round':index,'result':v,'usage':usage});return v
                     except (ValueError,TypeError,KeyError) as err:last_error=err;self.emit({'kind':'protocol_recovery' if not recovery else 'protocol_failure','error':str(err),'raw':raw})
                 return None

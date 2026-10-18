@@ -23,3 +23,8 @@ def test_three_unseen_contexts():
 def test_nonliteral_quote_rejected():
  raw=result().replace('X directed by Ada','invented quote')
  r=GroundedJointChainRepairRunner(lambda _:(raw,{}),lambda *_:[]).run('q',['s'],initial());assert r['status']=='protocol_error'
+
+def test_whitespace_equivalent_quote():
+ ps=initial();ps[0]=Passage('0','X  directed  by Ada')
+ r=GroundedJointChainRepairRunner(lambda _:(result(),{}),lambda *_:[]).run('q',['s'],ps)
+ assert r['status']=='answered'
