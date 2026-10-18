@@ -45,13 +45,17 @@ def gold_evidence(dataset):
  return out
 
 def main():
- ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1,100),required=True);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
- out=ROOT/f'experiment/experiment_results/jcr-r8-rules-20261018-v1/smoke-{a.limit}'
+ ap=argparse.ArgumentParser();ap.add_argument('--dataset',choices=('hotpotqa',),required=True);ap.add_argument('--limit',type=int,choices=(1,100),required=True);ap.add_argument('--offset',type=int,default=0);ap.add_argument('--workers',type=int,default=10);ap.add_argument('--preflight-only',action='store_true');a=ap.parse_args()
+ out=ROOT/f'experiment/experiment_results/jcr-heldout-101-200-20261018-v1/smoke-{a.offset+1}-{a.offset+a.limit}'
  prefix=OWNER/'conditional-dcd-sef-direct-first-hotpotqa-smoke100-v1'
- SOURCE.clear();SOURCE.update({'JOINT':'native5'});MATCHED.clear()
+ SOURCE.clear();SOURCE.update({'JOINT':'native5','DIRECT':'native5'});MATCHED.clear()
  model=yaml.safe_load((ROOT/'experiment/shared/common_config/common_config.yaml').read_text(encoding='utf8'))['model']['generate_llm'];body=component_generation_body(model['extra_body'],'QA')
  if model['chat_model']!='Qwen3.5-9B-AWQ-4bit' or not model['api_base'].startswith('http://127.0.0.1:') or body['enable_thinking']:raise ValueError('expected non-thinking loopback Qwen')
- paths=resolve_paths(a.dataset);rows=load_runtime_items(paths['queries'],a.limit);plans=OWNER/f'decomposed-questions/items/{a.dataset}'
+ paths=resolve_paths(a.dataset)
+ allq=[json.loads(l) for l in paths['queries'].read_text().splitlines() if l.strip()]
+ rows=[{'id':x['id'],'question':x['question']} for x in allq[a.offset:a.offset+a.limit]]
+ if len(rows)!=a.limit or len({r['id'] for r in rows})!=a.limit:raise ValueError('offset slice invalid')
+ plans=OWNER/f'decomposed-questions/items/{a.dataset}'
  if load(SNAPSHOT/'native20'/a.dataset/'run-contract.json')['index_fingerprint']!=index_fingerprint(paths):raise ValueError('historical Native index drift')
  prepared={}
  for row in rows:
@@ -161,6 +165,11 @@ def main():
        if len(native)!=3:raise ValueError("Native30 pool exhausted; cannot guarantee +3")
        atomic(out/arm/'retrieval'/qid/f'{round_number}.json',{'seed':seed,'passages':[vars(p) for p in native]})
        return native
+      if arm=='DIRECT':
+       result=SequentialRescue(llm,lambda *_:[],count,settings,emit,output_protocol='lines_v1',repair_mode=True,direct_only=True).run(info['question'],passages,decomposed_questions=info['plan'])
+       answer=result['answer'];final=passages;active_passages=passages
+       atomic(target,{'status':'success','fingerprint':fp,'query_id':qid,'question':info['question'],'arm':arm,'answer':answer,'initial_context_ids':[p.id for p in active_passages],'context_ids':[p.id for p in final],'initial_context_characters':sum(len(p.text) for p in active_passages),'calls':calls,'events':events,'result':{**result,'context':[vars(p) for p in final]},'runtime_gold_access':'none_at_runtime'})
+       return
       result=JointChainRepairRunner(judge,retrieve_joint,emit).run(info['question'],info['plan'],passages)
       final=result['context'];active_passages=passages
       # Uniform no-Gold postcondition check, never select by ID or score.
