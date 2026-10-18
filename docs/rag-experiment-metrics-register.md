@@ -1113,3 +1113,15 @@ freeze fd29449；固定HotpotQA100，78/78原语义满分无回退，22失败题
 | 2026-10-18 | JCR-frozen-replay | smoke-1 | 1/1 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-frozen-replay-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-frozen-replay-20261018-v1/smoke-1 | freeze-jcr-r5-v12 32be33e | passed dev-prefix: EM65, sem97=93.81, 78/78 retained, 14/22 improved; prompt coupling unresolved |
 
 | 2026-10-18 | JCR-frozen-replay | smoke-100 | 100/100 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-frozen-replay-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-frozen-replay-20261018-v1/smoke-100 | freeze-jcr-r5-v12 32be33e | passed dev-prefix: EM65, sem97=93.81, 78/78 retained, 14/22 improved; prompt coupling unresolved |
+
+| 2026-10-18 | JCR-R6-pattern | smoke-1 | 1/1 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r6-pattern-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r6-pattern-20261018-v1/smoke-1 | 9cad1dc | dev-prefix; R8: EM67 sem97=93.8144 78/78 retained 14/22 improved |
+
+| 2026-10-18 | JCR-R6-pattern | smoke-100 | 100/100 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r6-pattern-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r6-pattern-20261018-v1/smoke-100 | 9cad1dc | dev-prefix; R8: EM67 sem97=93.8144 78/78 retained 14/22 improved |
+
+| 2026-10-18 | JCR-R7-quote | smoke-1 | 1/1 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r7-quote-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r7-quote-20261018-v1/smoke-1 | 9cad1dc | dev-prefix; R8: EM67 sem97=93.8144 78/78 retained 14/22 improved |
+
+| 2026-10-18 | JCR-R7-quote | smoke-100 | 100/100 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r7-quote-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r7-quote-20261018-v1/smoke-100 | 9cad1dc | dev-prefix; R8: EM67 sem97=93.8144 78/78 retained 14/22 improved |
+
+| 2026-10-18 | JCR-R8-decoupled-rules | smoke-1 | 1/1 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r8-rules-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r8-rules-20261018-v1/smoke-1 | 9cad1dc | dev-prefix; R8: EM67 sem97=93.8144 78/78 retained 14/22 improved |
+
+| 2026-10-18 | JCR-R8-decoupled-rules | smoke-100 | 100/100 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r8-rules-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r8-rules-20261018-v1/smoke-100 | 9cad1dc | dev-prefix; R8: EM67 sem97=93.8144 78/78 retained 14/22 improved |
