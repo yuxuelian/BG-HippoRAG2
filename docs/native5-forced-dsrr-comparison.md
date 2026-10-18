@@ -1,0 +1,11 @@
+# Native Top5 vs Native Top5 + 强制DSRR
+
+授权：用户要求比较Native5与Native5强制DSRR。rollback c4a32bb；HotpotQA canonical前1启动、前100审计，不自动full。C000单次直接QA，FORCED当前修复版qa_rescue强制分解链（不先直接回答），可按相同策略补检索。不是最终上下文也限制5；只限制初始工作集。
+
+两组严格共用历史Native20排名前5、同分解、模型/统一最小答案prompt/预算；SEF/DCD关闭。10workers、单只读Hotpot index、arms串行，无外部新分解。沿用Qwen loopback9999、输出2000、input8000、context12288、max40calls、每步3检索，不调prompt/Gold路由。不使用旧Top20 baseline作为本对照H0；本次为新Top5比较键创建唯一C000。
+
+1+100共101题*41=4141次本机QA/seed上限，fact-rerank最多1212另计，embedding/tokenizer另计，无自动HTTP重试。只在本地服务身份/封存索引核验通过后运行，逐题写结果。不重跑旧结果、不加载其他数据集。
+
+主指标EM、Semantic Score、初始/最终Gold Context Recall。继承runner生成的Token-F1仅为历史兼容诊断，不作新主表。裁判siliconflow_llm只对EM0调用，workers3，实际外部预算需计数报告后批准；不混入RAG成本。Gold冲突单列审核，不改Gold/原评分。
+
+owner experiment/experiment_results/native5-forced-dsrr-20261018-v1，复制脚本执行，结果不入Git。smoke100后审计退化题、补检索成败、配对质量及成本，待人工批准后才可full。当前selection=hold。
