@@ -1125,3 +1125,5 @@ freeze fd29449；固定HotpotQA100，78/78原语义满分无回退，22失败题
 | 2026-10-18 | JCR-R8-decoupled-rules | smoke-1 | 1/1 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r8-rules-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r8-rules-20261018-v1/smoke-1 | 9cad1dc | dev-prefix; R8: EM67 sem97=93.8144 78/78 retained 14/22 improved |
 
 | 2026-10-18 | JCR-R8-decoupled-rules | smoke-100 | 100/100 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r8-rules-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-r8-rules-20261018-v1/smoke-100 | 9cad1dc | dev-prefix; R8: EM67 sem97=93.8144 78/78 retained 14/22 improved |
+
+| 2026-10-18 | JCR-heldout-101-200 | smoke-100 | 100/100 each DIRECT/JOINT | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-heldout-101-200-20261018-v1/smoke-101-200/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/jcr-heldout-101-200-20261018-v1/smoke-101-200 | R8 engine; operational runner3710aca | user-authorized held-out, NOT replacement gate; sem common96 +14.0625pp; hold |

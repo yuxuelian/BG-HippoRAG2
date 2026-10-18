@@ -45,3 +45,6 @@ freeze-jcr-r5-v12重跑100题与direct复用对比：EM65 vs58；语义97题93.8
 
 ## JCR去题化R8
 将开发集耦合提示词改写为10条题目无关模式（无题目词汇，抽象示例），并修通用省略号引用切段。R8固定100：EM67、语义97题93.8144 vs direct81.1031（+12.7113pp，CI[+5.670,+20.103]，15/80/2）、全100题92.00%、token582672、calls243、protocol_error3、78/78保护0回退、22题14提升。与耦合版语义持平且EM更高，证明无需题目特化。held-out 101-200未跑，不作full预期。报告docs/jcr-r8-decoupled-comparison.md。
+
+## R8 heldout101–200
+两组同101–200新执行，初始Native5一致100/100；直接53EM/75.5208语义 vsJCR65EM/89.5833语义共同96。差+14.0625pp CI[5.2083,22.9167]，18/74/4；token4.95倍。Gold冲突4、direct协议错1/joint0，旧100baseline未混用。运行器接线修复及语义截断/断连恢复显式留档。hold不full，见docs/jcr-heldout-101-200-report.md。
