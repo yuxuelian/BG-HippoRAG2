@@ -41,3 +41,13 @@ Recall1/2/5与coverage5三组相同：41.5/72.5/87.5%，full5=76%；因为新增
 本次v2初始smoke3调用+smoke100的300调用=303，总smoke100 token922422；失败v1另39调用，不混入有效对照资源。纯追加平均输入成本较Native15+4.69%，较Native20-22.04%；这只是冻结候选QA回放，不是端到端速度结论。
 
 selection=hold：证据集合单调性验证通过，答案收益点估计小、CI跨零；无Gold-based修复/参数调整；未授权full，不继续扩大。保留其他会话task_plan/progress/findings/.pi修改不触碰。
+
+## Dense 定义来源核验
+
+用户要求核实是否严格遵循“独立向量Top30→Reranker→Top5”，不符合则修正重跑。离线审计100题全部通过，无新模型请求。脚本audit_dcd_dense_definition.py，输出owner根dense-definition-audit.json。
+
+证据链：历史源码f6dd6ef:experiment/experiment_script/dcfrag/run_end_to_end_full.py，直接dense_passage_retrieval(question)→取dense_candidate_top_k→仅以这30条文本调用passage_reranker→保存dense_rerank_top10；配置dcd-all.yaml明确dense_candidate_top_k30/dense_final_top_k10；build_runtime_projection.py取该排序前5；v2 compare脚本与Native15稳定合并，没有按Native预过滤Dense池。
+
+100/100：同问题、30唯一候选、30向量分数降序、10唯一重排结果且属于原30候选、bge-reranker-v2-m3 HTTP200、实际projection Dense5严格等于rerank10前5。424/500与Native15重叠再次复核成立，非误把Native分支当Dense。
+
+结论：符合用户的检索语义，无修正依据、不重跑同一300次QA。实现细节是历史服务请求返回Top10后取排序前5，而非top_n=5请求；同一候选集点式重排的前5语义一致。证据限制：未保留历史原始HTTP排名响应，不能声称重新独立生成过Dense排名或验过历史服务内部实现；不把源码/逐题日志说成live复现。此前“Dense Top5可能不符合定义”的疑虑已核实消除，84.8%高重叠不是分支混用证据。
