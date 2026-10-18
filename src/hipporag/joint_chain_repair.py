@@ -82,7 +82,18 @@ class JointChainRepairRunner:
             if v['status']=='unresolved':reason='unresolved';break
             if i==budget:reason='budget_exhausted';break
             seed=v['breakpoint']['retrieval_seed'];key=seed_key(seed)
-            if not key or key in tried:reason='duplicate_seed';break
+            if not key:reason='duplicate_seed';break
+            if key in tried:
+                # One joint reformulation, not an unbounded seed-only loop.
+                revise_template=Template('$original\nA previous retrieval already used this seed: $seed. It did not close the gap. Re-evaluate the FULL chain against current evidence; if still missing, provide ONE different self-contained seed with known entity qualifiers or a different relation wording. Do not repeat any retrieval_attempts seed. Keep every Step line and FinalAnswer last.')
+                raw,usage=self.judge([{'role':'user','content':revise_template.substitute(original=rendered,seed=seed)}])
+                self.emit({'kind':'duplicate_seed_reformulation','round':i,'raw':raw,'usage':usage})
+                try:v=parse_joint_chain_response(raw,len(sub_queries),set(aliases))
+                except (ValueError,TypeError,KeyError):reason='protocol_error';break
+                if v['status']=='answered':reason='answered';break
+                if v['status']=='unresolved':reason='unresolved';break
+                seed=v['breakpoint']['retrieval_seed'];key=seed_key(seed)
+                if not key or key in tried:reason='duplicate_seed';break
             tried.add(key);extra=self.retrieve(seed,3,i+1)
             if len(extra)>3:raise ValueError('Native Top3 overflow')
             previous={p.id for p in contexts};contexts=merge_passages(contexts,extra)
