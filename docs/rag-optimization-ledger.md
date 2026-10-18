@@ -27,3 +27,6 @@ Rollback84072e6，候选A7e439ca/B7146de8/Ce82ed38/Db4857a7，全部same Hotpot 
 
 ## JCR independent / 3294ae2
 New whole-chain lines mode, Native5+iterativeNative3, n+2budget. Same100 Hotpot, direct/old results read-only reused. EM58, common96 semantic82.2917 vsdirect81.4271/legacy87.6771. Token229420 (-65.01%vslegacy), but protocol_error4/duplicate_seed7 and legacyqualityloss: hold/notpromoted, nofull. Report docs/jcr-smoke100-report.md. Oldchampion unchanged; Gold untouched.
+
+## JCR R1/R2改进评估
+R1 02c0be7 / R2 25dcb67，Hotpot100每项完整，direct/旧judge复用。共同96语义R1 83.8542/R2 85.4167 vsdirect81.4271；EM57/57，token230534/243125。R2 hold不推广，细节docs/jcr-r1-r2-comparison.md。

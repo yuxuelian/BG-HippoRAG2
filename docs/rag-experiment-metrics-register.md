@@ -1076,3 +1076,14 @@ Paper table Panel B and context/prompt-token table contain only this 100-questio
 | 2026-10-18 | JCR-lines-v4 | smoke-1 | 1/1 files; inspect protocol status | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-lines-20261018-v4/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-lines-20261018-v4/smoke-1 | 3294ae2 | hold; 100stage protocol_error4/duplicate_seed7; semantic reviewed |
 
 | 2026-10-18 | JCR-lines-v4 | smoke-100 | 100/100 files; inspect protocol status | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-lines-20261018-v4/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-lines-20261018-v4/smoke-100 | 3294ae2 | hold; 100stage protocol_error4/duplicate_seed7; semantic reviewed |
+
+## JCR R1/R2改进评估
+R1 02c0be7 / R2 25dcb67，Hotpot100每项完整，direct/旧judge复用。共同96语义R1 83.8542/R2 85.4167 vsdirect81.4271；EM57/57，token230534/243125。R2 hold不推广，细节docs/jcr-r1-r2-comparison.md。
+
+| 2026-10-18 | JCR-R1 | smoke-1 | 1/1 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R1-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R1-20261018-v1/smoke-1 | frozen owner/scripts | hold; semantic audited |
+
+| 2026-10-18 | JCR-R1 | smoke-100 | 100/100 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R1-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R1-20261018-v1/smoke-100 | frozen owner/scripts | hold; semantic audited |
+
+| 2026-10-18 | JCR-R2 | smoke-1 | 1/1 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R2-20261018-v1/smoke-1/summary-1.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R2-20261018-v1/smoke-1 | frozen owner/scripts | hold; semantic audited |
+
+| 2026-10-18 | JCR-R2 | smoke-100 | 100/100 files | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R2-20261018-v1/smoke-100/summary-100.json | /home/kaibo/DCF-RAG/DCF-RAG/experiment/experiment_results/joint-chain-repair-R2-20261018-v1/smoke-100 | frozen owner/scripts | hold; semantic audited |
