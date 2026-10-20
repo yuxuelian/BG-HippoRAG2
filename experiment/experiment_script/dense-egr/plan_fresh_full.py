@@ -19,8 +19,8 @@ def parse(text):
   m=re.fullmatch(r'(\d+)[.)]\s+(.+)',line)
   if not m or int(m[1])!=i:raise ValueError('malformed numbered plan')
   questions.append(m[2])
- if not 1<=len(questions)<=4 or len(set(questions))!=len(questions):raise ValueError('invalid plan count')
- return questions
+ if not 1<=len(questions)<=4:raise ValueError('invalid plan count')
+ return list(dict.fromkeys(questions))
 
 def main():
  p=argparse.ArgumentParser();p.add_argument('--runtime',type=Path,required=True);p.add_argument('--output',type=Path,required=True);p.add_argument('--endpoint',default='http://127.0.0.1:9999/v1');a=p.parse_args()
@@ -34,11 +34,20 @@ def main():
   if path.exists():
    x=json.loads(path.read_text());assert x['question']==r['question'] and x['prompt_sha256']==hashlib.sha256(PROMPT.template.encode()).hexdigest();return
   messages=[{'role':'user','content':PROMPT.substitute(question=r['question'])}]
-  # At most two attempts, raw outputs checkpointed even on parse failure.
+  # Recover valid prior raw outputs without any new calls; preserve all attempts.
+  previous=sorted((a.output/'requests').glob(r['id']+'-*.json'))
+  for cached in previous:
+   x=json.loads(cached.read_text())
+   try:plan=parse(x['raw'])
+   except ValueError:continue
+   if not x.get('usage'):raise ValueError('missing cached usage')
+   atomic(path,{'id':r['id'],'question':r['question'],'subqueries':plan,'prompt_sha256':hashlib.sha256(PROMPT.template.encode()).hexdigest(),'usage':x['usage'],'normalized_duplicates':True,'source_request':str(cached)});return
+  # At most two new attempts per invocation, never overwrite prior requests.
+  offset=len(previous)
   for attempt in range(2):
    response=client.chat.completions.create(model='Qwen3.5-9B-AWQ-4bit',messages=messages,temperature=0,max_tokens=600,extra_body={'enable_thinking':False,'chat_template_kwargs':{'enable_thinking':False}})
    raw=response.choices[0].message.content;usage=response.usage.model_dump() if response.usage else None
-   atomic(a.output/'requests'/f'{r["id"]}-{attempt}.json',{'messages':messages,'raw':raw,'usage':usage})
+   atomic(a.output/'requests'/f'{r["id"]}-{offset+attempt}.json',{'messages':messages,'raw':raw,'usage':usage})
    if not usage:raise ValueError('missing usage')
    try:plan=parse(raw)
    except ValueError:
