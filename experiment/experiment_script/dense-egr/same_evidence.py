@@ -23,9 +23,9 @@ def item_path(root,id):return Path(root)/'items'/(hashlib.sha256(str(id).encode(
 def baseline_records(root,runtime):
  manifest=read(Path(root)/'run-manifest.json')
  rows=[json.loads(l) for l in Path(runtime).read_text().splitlines() if l.strip()]
- if len(rows)!=100 or len({r['id'] for r in rows})!=100:raise ValueError('requires fixed 100 unique question-only inputs')
+ if len(rows) not in (100,1000) or len({r['id'] for r in rows})!=len(rows):raise ValueError('requires fixed 100 or 1000 unique question-only inputs')
  if any(set(r)!={'id','question'} for r in rows):raise ValueError('runtime fields must be id and question only')
- if manifest.get('status')!='complete' or manifest.get('completed')!=100 or manifest.get('failed_ids'):raise ValueError('baseline incomplete')
+ if manifest.get('status')!='complete' or manifest.get('completed')!=len(rows) or manifest.get('failed_ids'):raise ValueError('baseline incomplete')
  if manifest.get('switches')!={'dense_enabled':False,'egr_enabled':False}:raise ValueError('baseline must be Native')
  if manifest.get('runtime_sha256')!=digest(runtime):raise ValueError('runtime hash mismatch')
  if manifest.get('ordered_ids')!=[r['id'] for r in rows]:raise ValueError('ordered IDs mismatch')
@@ -64,7 +64,7 @@ def snapshot(args):
  if out.exists():raise ValueError('snapshot output exists')
  out.mkdir(parents=True)
  (out/'items.jsonl').write_text(''.join(json.dumps(e,ensure_ascii=False)+'\n' for e in entries))
- contract={'schema':'same-evidence-v1','baseline_root':str(Path(args.baseline).resolve()),'baseline_manifest_sha256':digest(Path(args.baseline)/'run-manifest.json'),'runtime_sha256':digest(args.runtime),'ordered_ids_sha256':hashlib.sha256(json.dumps([e['id'] for e in entries],ensure_ascii=False).encode()).hexdigest(),'snapshot_sha256':digest(out/'items.jsonl'),'sealed_sha256':m['index_manifest_sha256'],'model_identity':m['model_identity'],'qa_prompt_contract':m['prompt_hash'],'source_commit':m['source_commit'],'dataset':m['dataset'],'count':100,'baseline_reuse':'conditional on execution compatibility checks','gold_used':False}
+ contract={'schema':'same-evidence-v1','baseline_root':str(Path(args.baseline).resolve()),'baseline_manifest_sha256':digest(Path(args.baseline)/'run-manifest.json'),'runtime_sha256':digest(args.runtime),'ordered_ids_sha256':hashlib.sha256(json.dumps([e['id'] for e in entries],ensure_ascii=False).encode()).hexdigest(),'snapshot_sha256':digest(out/'items.jsonl'),'sealed_sha256':m['index_manifest_sha256'],'model_identity':m['model_identity'],'qa_prompt_contract':m['prompt_hash'],'source_commit':m['source_commit'],'dataset':m['dataset'],'count':len(entries),'baseline_reuse':'conditional on execution compatibility checks','gold_used':False}
  atomic(out/'snapshot-manifest.json',contract);print(json.dumps(contract,ensure_ascii=False,indent=2))
 
 def execute(args):
@@ -78,6 +78,10 @@ def execute(args):
  for e,(r,x,p) in zip(rows,base,strict=True):
   if e['id']!=r['id'] or digest(p)!=e['baseline_item_sha256'] or e['context_ids']!=x['initial_context_ids']:raise ValueError('baseline/snapshot mismatch')
  stage=args.stage
+ if stage=='full':
+  approval=read(args.approval)
+  if approval.get('protocol')!='fresh-direct-full-v1' or approval.get('approved') is not True or approval.get('runtime_sha256')!=digest(args.runtime) or approval.get('count')!=len(rows):raise ValueError('full authorization mismatch')
+ elif len(rows)!=100:raise ValueError('smoke snapshot must contain 100 items')
  selected=rows[:1] if stage=='smoke-1' else rows
  out=Path(args.output);out.resolve().relative_to(OUTPUT.resolve())
  if out.exists():raise ValueError('run output exists')
@@ -130,6 +134,6 @@ def execute(args):
 def main():
  p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='cmd',required=True)
  a=sub.add_parser('snapshot');a.add_argument('--baseline',required=True,type=Path);a.add_argument('--runtime',required=True,type=Path);a.add_argument('--output',required=True,type=Path);a.set_defaults(fn=snapshot)
- e=sub.add_parser('run');e.add_argument('--snapshot',required=True,type=Path);e.add_argument('--runtime',required=True,type=Path);e.add_argument('--site-manifest',required=True,type=Path);e.add_argument('--output',required=True,type=Path);e.add_argument('--stage',choices=['smoke-1','smoke-100'],required=True);e.add_argument('--startup',type=Path);e.add_argument('--max-qa-calls',type=int,default=1200);e.add_argument('--max-retrieval-calls',type=int,default=1200);e.set_defaults(fn=execute)
+ e=sub.add_parser('run');e.add_argument('--snapshot',required=True,type=Path);e.add_argument('--runtime',required=True,type=Path);e.add_argument('--site-manifest',required=True,type=Path);e.add_argument('--output',required=True,type=Path);e.add_argument('--stage',choices=['smoke-1','smoke-100','full'],required=True);e.add_argument('--approval',type=Path);e.add_argument('--startup',type=Path);e.add_argument('--max-qa-calls',type=int,default=1200);e.add_argument('--max-retrieval-calls',type=int,default=1200);e.set_defaults(fn=execute)
  args=p.parse_args();args.fn(args)
 if __name__=='__main__':main()
