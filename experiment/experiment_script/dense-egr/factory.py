@@ -36,8 +36,13 @@ def create(*,cfg,switches,output_root):
  settings.update(switches);settings.update(qa_top_k=5,qa_workers=10)
  # HippoRAG derives its sealed working directory from the producer model label.
  # Open it under that existing label, then install the separately verified QA model.
- producer=json.loads((index/'index_manifest.json').read_text()).get('openie',{}).get('identity',{}).get('model_name')
+ producer_identity=json.loads((index/'index_manifest.json').read_text()).get('openie',{}).get('identity',{})
+ producer=producer_identity.get('model_name')
  assert producer
+ # Restore the sealed producer's exact identity for read-only validation only.
+ # QA is installed separately below without JSON response constraints.
+ for key in ('temperature','seed','response_format'):
+  if key in producer_identity:settings[key]=producer_identity[key]
  settings['llm_name']=producer
  if switches['egr_enabled']:
   settings['egr_subqueries']=json.loads(Path(cfg['subqueries']).read_text())
