@@ -14,7 +14,7 @@ def readrows(p):
  assert len({r['id'] for r in rows})==len(rows);return rows
 
 def main():
- ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--manifest',type=Path,required=True);ap.add_argument('--arm',choices=list(ARMS),required=True);ap.add_argument('--stage',choices=['smoke-1','smoke-100','full'],required=True);ap.add_argument('--run-id',required=True);ap.add_argument('--approval',type=Path);a=ap.parse_args()
+ ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--manifest',type=Path,required=True);ap.add_argument('--arm',choices=list(ARMS),required=True);ap.add_argument('--stage',choices=['smoke-1','smoke-100','full'],required=True);ap.add_argument('--run-id',required=True);ap.add_argument('--approval',type=Path);ap.add_argument('--direct-full',action='store_true',help='Requires explicit user-approved fresh-full contract; no smoke reuse');a=ap.parse_args()
  cfg=json.loads(a.manifest.read_text());required=['dataset','runtime','factory','index_manifest','source_commit','model_identity','prompt_hash','config_hash','comparability_key','baseline_snapshot','call_bound','endpoint'];assert all(k in cfg for k in required)
  assert cfg['dataset'] in ('hotpotqa','two_wiki','musique')
  assert (ROOT/'src/hipporag/egr_adapter.py').exists(),'Use the Dense/EGR source worktree, not the historical source checkout'
@@ -32,9 +32,17 @@ def main():
  n={'smoke-1':1,'smoke-100':100,'full':len(rows)}[a.stage];selected=rows[:n]
  manifest={**cfg,'runtime_sha256':sha(cfg['runtime']),'ordered_ids':[r['id'] for r in rows],'stage':a.stage,'arm':a.arm,'switches':ARMS[a.arm],'workers':10,'requested':n,'gold_exposed_to_models':False,'status':'running'}
  approval=None
- if a.stage!='smoke-1':
+ if a.direct_full:
+  assert a.stage=='full' and a.approval
+  approval=json.loads(a.approval.read_text())
+  assert approval.get('approved') is True and approval.get('protocol')=='fresh-direct-full-v1'
+  assert approval.get('dataset')==cfg['dataset'] and approval.get('count')==len(rows)==1000
+  assert a.arm in approval['arms'] and approval['runtime_sha256']==sha(cfg['runtime'])
+  assert approval['index_manifest_sha256']==cfg['index_manifest_sha256']
+  manifest.update(protocol='fresh-direct-full-v1',approval_sha256=sha(a.approval),historical_reused=0)
+ if a.stage!='smoke-1' and not a.direct_full:
   startup=run.parent/'smoke-1/run-manifest.json';previous=json.loads(startup.read_text());assert previous['status']=='complete' and previous['runtime_sha256']==manifest['runtime_sha256']
- if a.stage=='full':
+ if a.stage=='full' and not a.direct_full:
   assert a.approval;approval=json.loads(a.approval.read_text());audit=run.parent/'smoke-100/run-manifest.json';prior=json.loads(audit.read_text())
   assert approval['approved'] is True and approval['audit_sha256']==sha(audit) and approval['arm']==a.arm and prior['status']=='complete'
   assert all(prior[k]==manifest[k] for k in ['source_commit','prompt_hash','config_hash','arm'])
@@ -53,7 +61,7 @@ def main():
  if getattr(rag,'rerank_filter',None) is not None:
   retrieval_guard=BudgetedLLM(rag.extraction_llm,cfg['retrieval_call_bound'])
   rag.rerank_filter.llm_infer_fn=retrieval_guard.infer
- if a.stage=='smoke-100' and a.arm!='native5':
+ if (a.stage=='smoke-100' or a.direct_full) and a.arm!='native5':
   snapshot=json.loads(Path(cfg['baseline_snapshot']).read_text())
   # Comparability is semantic: dataset, questions, index bytes, model, prompt.
   # Absolute mount paths are operational and may differ after relocating shared inputs.
@@ -70,7 +78,7 @@ def main():
  manifest['preflight']=evidence;manifest['instrumented']=meter is not None;atomic(run/'run-manifest.json',manifest)
  from controls import egr_control
  control=egr_control(disable_gate=a.arm=='full-chain',no_retrieval=a.arm=='egr-no-retrieval',bridge_top_k=cfg.get('bridge_top_k',3),budget_offset=cfg.get('budget_offset',2));control.__enter__()
- if a.stage=='full':
+ if a.stage=='full' and not a.direct_full:
   import shutil
   for row in rows[:100]:
    name=hashlib.sha256(str(row['id']).encode()).hexdigest()+'.json';src=run.parent/'smoke-100/items'/name;dst=run/'items'/name;dst.parent.mkdir(exist_ok=True);shutil.copy2(src,dst);assert sha(src)==sha(dst)
@@ -86,15 +94,16 @@ def main():
    import traceback
    atomic(run/'failures'/(hashlib.sha256(str(row['id']).encode()).hexdigest()+'.json'),{'id':row['id'],'error':type(e).__name__,'message':str(e),'traceback':traceback.format_exc()});return row['id']
  try:
-  todo=selected[100:] if a.stage=='full' else selected
+  todo=selected[100:] if a.stage=='full' and not a.direct_full else selected
   with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:failures=[x for x in pool.map(attempt,todo) if x]
   manifest['failed_ids']=failures
   if failures:raise RuntimeError(f'{len(failures)} items failed; inspect failures/')
   if guard.errors or (retrieval_guard and retrieval_guard.errors):raise RuntimeError('inference accounting errors; run cannot pass audit')
-  manifest.update(status='complete',completed=n,reused=100 if a.stage=='full' else 0)
+  manifest.update(status='complete',completed=n,reused=100 if a.stage=='full' and not a.direct_full else 0)
  except Exception as e:
   manifest.update(status='failed',error=type(e).__name__);raise
  finally:
+  if meter:manifest['cost_totals']=meter.report()
   manifest['qa_usage']=guard.report()
   manifest['retrieval_usage']=retrieval_guard.report() if retrieval_guard else {'status':'not_exposed'}
   atomic(run/'run-manifest.json',manifest)
