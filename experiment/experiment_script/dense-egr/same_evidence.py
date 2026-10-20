@@ -113,6 +113,7 @@ def execute(args):
   # Sequential query workers avoid changing frozen-model behavior through parallel arms;
   # dataset processes are sequential; resource usage remains explicitly recorded.
   for e,(_,x,p) in zip(selected,base,strict=False):
+   if hasattr(rag.global_config.egr_subqueries,'bind_id'):rag.global_config.egr_subqueries.bind_id(e['id'])
    decision=decide(e['question'],x['answer'],e['contexts']);start=time.monotonic()
    if decision.route_to_repair:
     sol=QuerySolution(question=e['question'],docs=list(e['contexts']))
