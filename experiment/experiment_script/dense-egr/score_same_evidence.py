@@ -8,7 +8,7 @@ from score_smoke import em,f1,md5
 def main():
  p=argparse.ArgumentParser();p.add_argument('--run',required=True,type=Path);p.add_argument('--snapshot',required=True,type=Path);p.add_argument('--runtime',required=True,type=Path);p.add_argument('--gold',required=True,type=Path);p.add_argument('--output',required=True,type=Path);a=p.parse_args()
  run=read(a.run/'manifest.json');snap=read(a.snapshot/'snapshot-manifest.json')
- if run.get('status')!='complete' or run.get('stage')!='smoke-100' or run.get('completed')!=100:raise ValueError('complete 100 run required')
+ if run.get('status')!='complete' or run.get('stage') not in ('smoke-100','full') or run.get('completed')!=snap['count']:raise ValueError('complete matching-count run required')
  if run['snapshot_sha256']!=digest(a.snapshot/'items.jsonl') or run['snapshot_sha256']!=snap['snapshot_sha256']:raise ValueError('snapshot mismatch')
  _,base=baseline_records(snap['baseline_root'],a.runtime);gold={g['id']:g for g in map(json.loads,a.gold.read_text().splitlines())};rs=[]
  for row,b,p in base:
