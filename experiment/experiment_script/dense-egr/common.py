@@ -1,8 +1,13 @@
 """New experiment workspace and deterministic offline planning only."""
-import argparse,json,hashlib
+import argparse,json,hashlib,os
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[3]
-SHARED=ROOT/'experiment/shared';OUTPUT=ROOT/'experiment/experiment_results/dense-egr'
+import os
+# Self-contained workspace: all corpora, indexes, Gold sidecars and configs live
+# inside this worktree, so the experiment does not depend on any other checkout.
+SHARED=Path(os.environ.get('DEGR_SHARED', ROOT/'experiment/shared'))
+assert SHARED.is_dir(), f'missing local shared root: {SHARED}'
+OUTPUT=ROOT/'experiment/experiment_results/dense-egr'
 DATASETS=('hotpotqa','two_wiki','musique')
 ARMS={'native5':{'dense_enabled':False,'egr_enabled':False},'dense':{'dense_enabled':True,'egr_enabled':False},'egr':{'dense_enabled':False,'egr_enabled':True},'dense-egr':{'dense_enabled':True,'egr_enabled':True}}
 def atomic(p,x):

@@ -201,7 +201,7 @@ class BaseConfig:
         metadata={"help": "For answering a single question, the max steps that we use to interleave retrieval and reasoning."}
     )
     qa_top_k: int = field(
-        default=15,
+        default=5,
         metadata={"help": "Number of final graph/dense-ranked documents to feed to the QA model."}
     )
     qa_dense_top_k: int = field(
@@ -225,37 +225,15 @@ class BaseConfig:
         metadata={"help": "Environment variable for the reranker endpoint API key."}
     )
     
-    # Opt-in online sequential QA; legacy QA remains available for reproduction.
-    jcr_enabled: bool = False
-    jcr_subqueries: Optional[dict] = None
-    sequential_rescue_enabled: bool = False
-    planner_model_name: Optional[str] = None
-    planner_base_url: Optional[str] = None
-    planner_api_key_env: Optional[str] = None
-    planner_timeout: float = 120
-    planner_extra_body: Optional[dict] = None
-    planner_json_mode: str = 'json_object'  # provider-supported json_object or json_schema
-    qa_workers: int = 5
-    qa_trace_dir: Optional[str] = None
-    sef_enabled: bool = False
-    sef_endpoint: Optional[str] = None
-    sef_checkpoint: Optional[str] = None
-    sef_threshold: float = 0.009
-    native_keep_top_k: int = 5
-    dense_keep_top_k: int = 5  # compatibility quota; all Dense passages bypass SEF
-    rescue_rounds_per_step: int = 3
-    rescue_rounds_per_question: Optional[int] = None
-    rescue_native_top_k: int = 5
-    rescue_dense_top_k: int = 5
-    rescue_max_calls: int = 40
+    # Only two opt-in extensions; both off means native HippoRAG2 QA.
+    dense_enabled: bool = False
+    egr_enabled: bool = False
+    egr_subqueries: Optional[dict] = None
+    qa_workers: int = 10
     qa_input_token_limit: int = 8000
     qa_context_window: int = 12288
-    qa_tokenizer_url: Optional[str] = None  # exact QA model /tokenize endpoint
-    rescue_plan_tokens: int = 1000
-    rescue_repair_mode: bool = False  # opt-in candidate; never silently migrate historical runs
-    rescue_output_protocol: str = 'lines_v1'  # json remains available for frozen historical runs
-    rescue_answer_tokens: int = 1000
-    rescue_seed_tokens: int = 300
+    qa_tokenizer_url: Optional[str] = None
+    egr_answer_tokens: int = 2000
 
     # Save dir (highest level directory)
     save_dir: str = field(
@@ -410,14 +388,12 @@ class BaseConfig:
     
     
     def __post_init__(self):
-        if type(self.jcr_enabled) is not bool:
-            raise ValueError('jcr_enabled must be boolean')
-        if self.jcr_enabled:
-            if self.sequential_rescue_enabled or self.sef_enabled or self.qa_dense_top_k:
-                raise ValueError('JCR cannot be combined with legacy rescue, SEF or Dense augmentation')
-            if not self.qa_tokenizer_url or not isinstance(self.jcr_subqueries, dict):
-                raise ValueError('JCR requires exact tokenizer URL and precomputed subqueries mapping')
-
+        if type(self.egr_enabled) is not bool or type(self.dense_enabled) is not bool:
+            raise ValueError('extension switches must be boolean')
+        if self.egr_enabled and (not self.qa_tokenizer_url or not isinstance(self.egr_subqueries,dict)):
+            raise ValueError('EGR requires tokenizer and precomputed question-only subqueries')
+        if self.dense_enabled and (not self.reranker_base_url or not self.reranker_model_name):
+            raise ValueError('Dense requires reranker endpoint and model')
         self.validate()
 
     def validate(self) -> None:
@@ -470,45 +446,8 @@ class BaseConfig:
             raise ValueError('qa_top_k (Native) must be an integer <=30.')
         if type(self.qa_dense_top_k) is not int or self.qa_dense_top_k > 10:
             raise ValueError('qa_dense_top_k must be an integer <=10 (0 disables Dense).')
-        for name in ('native_keep_top_k', 'dense_keep_top_k'):
-            value = getattr(self, name)
-            if type(value) is not int or value < 0:
-                raise ValueError(f'{name} must be a nonnegative integer')
-        if not 0 <= self.sef_threshold <= 1:
-            raise ValueError('sef_threshold must be in [0,1]')
-        from ..thinking_config import component_generation_body
-        if self.planner_model_name:
-            component_generation_body(self.planner_extra_body, 'planner')
-        if self.sequential_rescue_enabled:
-            component_generation_body(self.llm_extra_body, 'QA')
-        if bool(self.planner_model_name) != bool(self.planner_base_url):
-            raise ValueError('Planner model and base URL must be configured together')
-        if self.planner_timeout <= 0:
-            raise ValueError('planner_timeout must be positive')
-        if self.planner_json_mode not in ('json_object', 'json_schema'):
-            raise ValueError('planner_json_mode must be json_object or json_schema')
-        if type(self.qa_workers) is not int or self.qa_workers < 1:
-            raise ValueError('qa_workers must be a positive integer')
-        if (self.sequential_rescue_enabled or self.sef_enabled) and self.retrieval_top_k < self.qa_top_k:
-            raise ValueError('retrieval_top_k must cover the requested Native QA prefix')
-        if self.sequential_rescue_enabled and not self.qa_tokenizer_url:
-            raise ValueError('sequential_rescue_enabled requires exact qa_tokenizer_url')
-        if (self.sequential_rescue_enabled or self.sef_enabled) and self.qa_dense_top_k and (not self.reranker_base_url or not self.reranker_model_name):
-            raise ValueError('Enabled online pipeline with Dense requires reranker endpoint/model')
-        if self.sef_enabled and (not self.sef_endpoint or not self.sef_checkpoint):
-            raise ValueError('Enabled SEF requires endpoint and checkpoint identity')
-        from ..qa_rescue import RescueSettings
-        RescueSettings(rounds_per_step=self.rescue_rounds_per_step,
-                       rounds_per_question=self.rescue_rounds_per_question,
-                       max_calls=self.rescue_max_calls, input_tokens=self.qa_input_token_limit,
-                       context_window=self.qa_context_window, plan_tokens=self.rescue_plan_tokens,
-                       answer_tokens=self.rescue_answer_tokens, seed_tokens=self.rescue_seed_tokens)
-        if type(self.rescue_native_top_k) is not int or not 1 <= self.rescue_native_top_k <= 30:
-            raise ValueError('Invalid rescue Native quota')
-        if type(self.rescue_dense_top_k) is not int or not 0 <= self.rescue_dense_top_k <= 10:
-            raise ValueError('Invalid rescue Dense quota')
-        if self.sequential_rescue_enabled and self.rescue_dense_top_k > self.qa_dense_candidate_top_k:
-            raise ValueError('Rescue Dense quota exceeds raw candidate window')
+        if type(self.qa_workers) is not int or self.qa_workers<1:raise ValueError('invalid qa_workers')
+        if self.qa_input_token_limit<1 or self.qa_context_window<1 or self.egr_answer_tokens<1:raise ValueError('invalid EGR budgets')
         if self.max_qa_steps < 1:
             raise ValueError("max_qa_steps must be at least 1.")
         if self.passage_node_weight < 0:

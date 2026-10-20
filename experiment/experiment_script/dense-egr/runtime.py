@@ -4,6 +4,7 @@ The site factory owns existing endpoint clients and sealed-index loading only.
 import argparse,concurrent.futures,hashlib,importlib,json,time,subprocess
 from pathlib import Path
 from common import ROOT,SHARED,OUTPUT,ARMS,atomic
+import os
 ARMS={**ARMS,'egr-no-retrieval':dict(ARMS['egr']),'full-chain':dict(ARMS['egr'])}
 
 def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -36,7 +37,9 @@ def main():
  if a.stage=='full':
   assert a.approval;approval=json.loads(a.approval.read_text());audit=run.parent/'smoke-100/run-manifest.json';prior=json.loads(audit.read_text())
   assert approval['approved'] is True and approval['audit_sha256']==sha(audit) and approval['arm']==a.arm and prior['status']=='complete'
-  assert all(prior[k]==manifest[k] for k in ['source_commit','runtime_sha256','comparability_key','prompt_hash','config_hash','arm'])
+  assert all(prior[k]==manifest[k] for k in ['source_commit','prompt_hash','config_hash','arm'])
+  # Full has a different runtime file/hash, but must retain the audited prefix.
+  if manifest['ordered_ids'][:100]!=prior['ordered_ids'][:100]:raise ValueError('full runtime does not preserve smoke-100 prefix')
  # Factory must verify sealed index readonly, actual /models identities, use one RAG instance,
  # and return QA object plus preflight evidence. No arbitrary config is inferred here.
  module,func=cfg['factory'].split(':');factory=getattr(importlib.import_module(module),func)
@@ -52,10 +55,19 @@ def main():
   rag.rerank_filter.llm_infer_fn=retrieval_guard.infer
  if a.stage=='smoke-100' and a.arm!='native5':
   snapshot=json.loads(Path(cfg['baseline_snapshot']).read_text())
-  assert snapshot['comparability_key']==cfg['comparability_key'] and snapshot['status']=='complete'
+  # Comparability is semantic: dataset, questions, index bytes, model, prompt.
+  # Absolute mount paths are operational and may differ after relocating shared inputs.
+  assert snapshot.get('runtime_sha256')==sha(cfg['runtime']), 'baseline incompatible: runtime_sha256'
+  for key in ('dataset','index_manifest_sha256','model_identity','prompt_hash','endpoint'):
+   assert snapshot.get(key)==cfg.get(key), 'baseline incompatible: '+key
+  assert snapshot['status']=='complete'
   assert snapshot.get('switches')==ARMS['native5']
  assert all(getattr(rag.global_config,k)==v for k,v in ARMS[a.arm].items())
- manifest['preflight']=evidence;atomic(run/'run-manifest.json',manifest)
+ meter=None
+ if os.environ.get('DEGR_INSTRUMENT')=='1':
+  from instrument import Meter
+  meter=Meter().patch(rag)
+ manifest['preflight']=evidence;manifest['instrumented']=meter is not None;atomic(run/'run-manifest.json',manifest)
  from controls import egr_control
  control=egr_control(disable_gate=a.arm=='full-chain',no_retrieval=a.arm=='egr-no-retrieval',bridge_top_k=cfg.get('bridge_top_k',3),budget_offset=cfg.get('budget_offset',2));control.__enter__()
  if a.stage=='full':
@@ -66,7 +78,7 @@ def main():
   from hipporag.utils.misc_utils import compute_mdhash_id
   t=time.monotonic();sol=rag.retrieve([row['question']])[0];initial=rag._get_qa_passages(sol) if ARMS[a.arm]['dense_enabled'] else list(sol.docs[:5]);initial_ids=[compute_mdhash_id(p,prefix='chunk-') for p in initial]
   answers,raw,meta=rag.qa([sol]);answer=answers[0]
-  record={'id':row['id'],'question':row['question'],'answer':answer.answer,'initial_context_ids':initial_ids,'context_ids':[compute_mdhash_id(p,prefix='chunk-') for p in (answer.docs if ARMS[a.arm]['egr_enabled'] and meta[0].get('egr_chain_called') else initial)],'raw':raw[0],'metadata':meta[0],'trace':answer.qa_trace,'elapsed_seconds':time.monotonic()-t,'arm':a.arm,'gold_exposed_to_models':False}
+  record={'id':row['id'],'question':row['question'],'answer':answer.answer,'final_k':len(answer.docs) if ARMS[a.arm]['egr_enabled'] else len(initial),'cost':meter.report() if meter else None,'initial_context_ids':initial_ids,'context_ids':[compute_mdhash_id(p,prefix='chunk-') for p in (answer.docs if ARMS[a.arm]['egr_enabled'] and meta[0].get('egr_chain_called') else initial)],'raw':raw[0],'metadata':meta[0],'trace':answer.qa_trace,'elapsed_seconds':time.monotonic()-t,'arm':a.arm,'gold_exposed_to_models':False}
   name=hashlib.sha256(str(row['id']).encode()).hexdigest()+'.json';atomic(run/'items'/name,record)
  def attempt(row):
   try:one(row);return None

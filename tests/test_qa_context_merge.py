@@ -12,7 +12,7 @@ class QAContextMergeTest(unittest.TestCase):
     def make_rag(self, cls):
         rag = cls.__new__(cls)
         rag.global_config = SimpleNamespace(
-            qa_top_k=2, qa_dense_top_k=2, qa_dense_candidate_top_k=3
+            dense_enabled=True, qa_top_k=2, qa_dense_top_k=2, qa_dense_candidate_top_k=3
         )
         rag.passage_node_keys = ["p0", "p1", "p2"]
         passages = {
@@ -26,7 +26,7 @@ class QAContextMergeTest(unittest.TestCase):
         rag.dense_passage_retrieval = lambda query: (
             np.asarray([1, 2, 0]), np.asarray([0.9, 0.8, 0.7])
         )
-        rag.passage_reranker = SimpleNamespace(rerank=lambda query, passages, top_k: [1, 2])
+        rag.passage_reranker = SimpleNamespace(rerank=lambda query, passages, top_k, strict=False: [1, 2])
         return rag
 
     def test_hipporag_merges_final_and_dense_passages_without_duplicates(self):

@@ -2,7 +2,7 @@
 import argparse,json,hashlib,subprocess
 from pathlib import Path
 from common import OUTPUT,atomic
-SHARED=Path('/home/kaibo/DCF-RAG/DCF-RAG/experiment/shared')
+from common import SHARED
 def sha(p):return hashlib.sha256(Path(p).read_bytes()).hexdigest()
 def main():
  p=argparse.ArgumentParser();p.add_argument('--dataset',choices=['hotpotqa','two_wiki','musique'],required=True);p.add_argument('--prepared',type=Path,required=True);p.add_argument('--name',default='local-smoke100');a=p.parse_args()

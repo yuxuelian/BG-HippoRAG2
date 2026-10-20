@@ -8,7 +8,12 @@ def create(*,cfg,switches,output_root):
  from hipporag.utils.config_utils import BaseConfig
  settings=dict(cfg['base_config']);assert settings['read_only_index'] is True
  assert not settings.get('force_index_from_scratch',False) and not settings.get('force_openie_from_scratch',False)
+ repo=Path(__file__).resolve().parents[3].resolve()
  index=Path(cfg['index_root']).resolve();seal_path=Path(cfg['index_manifest']).resolve();seal=json.loads(seal_path.read_text())
+ # Isolation guard: every input must live inside this worktree.
+ for label,path in (('index_root',index),('index_manifest',seal_path)):
+  assert path.is_relative_to(repo), f'{label} outside worktree: {path}'
+ assert Path(settings['save_dir']).resolve().is_relative_to(repo), 'save_dir outside worktree'
  # SEALED paths are relative to the dataset index root; save_dir is its native subindex.
  sealed_root=seal_path.parent
  files=seal['files']

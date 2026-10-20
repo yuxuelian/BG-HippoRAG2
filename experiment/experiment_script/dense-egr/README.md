@@ -31,3 +31,66 @@
 已完成：3数据集×{Native5,Dense,EGR,Dense+EGR}=12臂、HotpotQA控制{全题整链,EGR无补检索}2臂、HotpotQA预算敏感性{k=1,k=5,n+1,n+3}4臂，均100/100、0失败，进程内QA/事实过滤调用均受预算约束且记录实际token。评分脚本`score_smoke.py`（EM/Token-F1/E-R/FCR/分层）、`coverage_probe.py`（Native@10等数量对照）、`aggregate_paper.py`（配对bootstrap）与`analysis.py`（表格聚合）均已在该数据上运行通过。结果见`docs/dense-egr-smoke100-results.md`；论文由`review/dense-egr-smoke100/build_paper.py`从这些冻结产物直接生成。
 
 `run_queue.py`按数据集串行执行四条件，`run_controls.sh`执行控制与敏感性；两者遇到失败即停止。`clone_manifest.py`克隆已冻结manifest并只修改预算旋钮，保留基线可比键与src树哈希。
+
+## 三数据集控制与敏感性
+
+`run_controls_all.sh [datasets...]` 对每个数据集依次执行 full-chain、egr-no-retrieval 以及 k=1/k=5/n+1/n+3 四个预算变体（先 smoke-1 再 smoke-100，遇失败即停）。HotpotQA 于 ctl-v1/sens-*-v1 完成；2Wiki 与 MuSiQue 使用同名 run-id 下的克隆 manifest，与主实验共用同一封存索引、生成与评分配置。论文中的控制表与敏感性表据此按数据集并列，不对任何单一数据集单列。
+
+## 索引构建与构建成本（10_build_index_cost.py）
+
+原实验的构建脚本位于HippoRAG工作树：`experiment/experiment_script/run_native_hipporag.py`（构建主体）＋`seal_hipporag_index.py`（封存/校验）＋`build_all_hipporag_indexes.sh`（三数据集串行调度）＋`hipporag_config.yaml`（模型与参数）。其流程是：读入数据集`contexts`，按`blake2b(dataset‖title‖text,16)`去重成语料并写`runtime_queries.jsonl`与`experiment_index_manifest.json`，随后`HippoRAG(cfg).index(docs)`完成OpenIE、三类向量化与图构建，最后写入`index_build_report.json`并封存。
+
+原脚本的`index_build_report.json`里`elapsed_seconds`只包住那一次`rag.index(docs)`调用，且当OpenIE结果已在`llm_cache`中时会大量复用，因此不能作为端到端构建成本；本项目三个封存索引的`graph.pickle`时间戳相差不足4秒，正说明那次调用是复用式装配。所以论文当前不报构建耗时。
+
+`10_build_index_cost.py`保留同一套语料构造、模型身份（新建索引用Qwen3.5-9B-AWQ-4bit做OpenIE、BGE-M3做嵌入、同义边k=2047/阈值0.8）与封存规则，并新增成本账本：
+
+- 阶段计时：`rag_init`、`openie`、`openie_consolidate`、`embedding`、`graph`、`seal`，以及跨多次续跑累计的总墙钟时间；
+- OpenIE：请求数、缓存命中数、计费请求数（未命中缓存）、错误数、逐句重试数、输入/输出token（来自身API usage，缺失即报错中止），以及逻辑token与计费token分列、逐块平均耗时、完成块数、`finish_reason=length`截断次数、预算升级次数；
+- 嵌入：请求数、文本数、字符数、prompt token、活跃耗时、每秒文本数，并按 chunk/entity/fact 三个存储分列；
+- 资源：进程峰值RSS、索引文件数与字节数、未归因时间（总墙钟减去LLM与嵌入活跃时间）；
+- 检索冒烟：一题Gold-blind检索的返回数、题内去重数、是否全部命中语料、文档ID、分数与耗时；
+- 封存：文件数、字节数、逐文件SHA-256校验与只读位校验结果。
+
+断点恢复与小批量持久化（默认开启，重跑同一命令即可续跑）：
+
+- OpenIE 按 `--openie-batch`（默认32块）分批，每批完成后原子发布为 `checkpoints/openie/part-NNNNNN.jsonl`（fsync+rename），崩溃最多丢一批；重启时读回全部已发布批次并只请求缺失块，绝不重跑已完成的块；
+- 单句失败（JSON解析失败、`finish_reason=length`、HTTP错误）只重试该句，`--chunk-retries`（默认5）次并在每次重试时把该句的token预算翻倍至 `--ner-max-tokens-cap`/`--triple-max-tokens-cap`；仍失败则写 `checkpoints/failed_chunks.jsonl` 并以非零码退出，已完成批次保留，重跑只补该句；
+- 实体/三元组做严格规范化：模型偶尔把NER输出成 `{"text":...}` 对象或把三元组输出成字典，脚本取文本值/对应键并记录 `chunks_coerced`，非法三元组丢弃，不因格式漂移丢掉整块；
+- 向量化按 `--embed-persist`（默认4096条）分批写 parquet，实体/事实嵌入与 chunk 嵌入都可续跑；
+- `checkpoints/state.json` 记录 `openie_complete`/`embeddings_complete`/`graph_complete`，已完成的阶段在续跑时直接跳过（崩溃在图构建阶段时不会重跑OpenIE或嵌入）；
+- `checkpoints/cost_ledger.json` 每批落盘一次，跨进程累计成本，不会因重启丢失。
+
+调用方式：
+
+```bash
+# 三数据集串行、单进程10线程、自动断点恢复、冒烟通过后封存
+bash run_index_build_queue.sh
+# 单数据集（等价命令）
+PYTHONPATH=src python 10_build_index_cost.py --dataset hotpotqa \
+    --index-root experiment/shared/02_indexs --openie-workers 10
+```
+
+`--preflight` 只打印计划；目标目录默认 `experiment/shared/02_indexs/<dataset>`（历史封存根 `02_indexs_bak` 只作为嵌入身份参考，脚本拒绝写入）。构建完成后脚本用**新的只读HippoRAG实例**做一题检索冒烟（默认取 runtime 第一题、Top-5），只有返回5段唯一且全部属于语料才写 `SEALED.json`（逐文件SHA-256清单+只读权限），随后再做一次**封存后只读检索复核**，两次结果分别写入 `checkpoints/smoke_retrieval.json` 与报告目录的 `sealed_retrieval_check.json`。
+
+新建索引默认使用`Qwen3.5-9B-AWQ-4bit`、`http://127.0.0.1:9999/v1`、`response_format={"type":"json_object"}`、关闭thinking；旧封存索引的OpenIE生产者是Gemma，新的Qwen索引是不同身份，不得直接与旧结果混用。重跑前应验证服务`/v1/models`并记录新索引及完整配置。
+
+报告输出到`experiment/experiment_results/dense-egr/index-build/<run-id>/<dataset>/build_cost.json`，包含成本账本、阶段耗时、冒烟与封存证据；构建日志写入 `index-build/logs/<dataset>.log`。
+
+## 冻结同证据 Native/EGR 对照
+
+`same_evidence.py snapshot` 已从 V4 Native5 的三数据集Smoke-100结果生成Gold-blind的五段快照；每项校验问题ID/顺序、baseline manifest、封存索引、模型、初始五段及段落ID--原文哈希。`same_evidence.py run` 不重新跑初始检索或Native QA，复用同一Native答案和Top-5；仅门控路由题调用EGR修复。先`smoke-1`，再将其manifest作为`--startup`运行`smoke-100`。`score_same_evidence.py`在全部运行结束后读取Gold，输出EM、Token-F1、胜平负、bootstrap区间、路由和增量用量。
+
+现有 `same-evidence/run-v1/` 三数据集均100/100完成、usage errors=0；结果见`docs/same-evidence-100-results.md`。该对照固定的是**初始**Top-5和Native答案，桥接检索会改变EGR最终证据，不能解释为纯生成重写。普通四臂V4分别独立检索，不能将其差异归因于同一证据上的生成。
+
+`audit_control_compat.py` 在不调用模型的情况下审计三数据集控制/敏感性18臂；`full_reuse.py` 创建1000题`id/question`投影、拒绝前100前缀/配置漂移，并测试成功100项物理复制与SHA-256。`score_generic.py --count N`允许完整运行完成后评分；实际full仍须新的明确批准，当前未启动。
+
+## 冻结起点消融、成本插桩与统一分解（2026-10-19）
+
+- `instrument.py`：只计时不改变控制流，包装 `rag.retrieve`、`dense_passage_retrieval`、`passage_reranker.rerank`、embedding `encode/batch_encode`、`qa_llm.infer`；`runtime.py` 在 `DEGR_INSTRUMENT=1` 时启用，逐题写 `cost` 与 `final_k`，运行末写 `cost_totals`。
+- `frozen_controls.py`：全部从审计过的 Native 答案＋Top-5 快照起步，提供 `egr`、`egr-no-retrieval`、`egr-no-verifier`、`always-repair`、`bridgegate`（Native5+DCS5）五个臂；不重跑初始检索与原生 QA，先 smoke-1 再 smoke-100。
+- `run_frozen_queue.sh`：3 数据集 × 4 个新臂，跳过已 `complete` 的臂，未完成目录会重跑。
+- `run_cost_queue.sh`：`DEGR_INSTRUMENT=1` 下重跑 Native5/DCS/EGR/BridgeGate 四臂用于成本表。
+- `redecompose.py`：用 `decomposition_prompt.py` 的单一模板统一分解，默认模型 `deepseek-v4.1-flash-1017`；非 loopback 且新增题数 >20 时必须显式 `--approve-calls N`，并逐题缓存 request/response 与 SHA-256。
+- `aggregate_frozen_cost.py`：只读聚合，输出冻结消融与插桩成本两张表的行值。
+
+注意：`same-evidence/frozen-*` 的 `manifest.json` 才是运行清单（`runtime.py` 用的是 `run-manifest.json`）。

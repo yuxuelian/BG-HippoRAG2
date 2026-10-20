@@ -950,7 +950,7 @@ class HippoRAG:
         # Performing QA
         queries_solutions, all_response_message, all_metadata = self.qa(queries)
 
-        if gold_docs is not None and getattr(self.global_config, 'sequential_rescue_enabled', False):
+        if gold_docs is not None and getattr(self.global_config, 'egr_enabled', False):
             evaluator = RetrievalRecall(global_config=self.global_config)
             final_metrics, _ = evaluator.calculate_metric_scores(
                 gold_docs=gold_docs, retrieved_docs=[r.docs for r in queries_solutions],
@@ -1133,16 +1133,8 @@ class HippoRAG:
 
     def _get_qa_passages(self, query_solution: QuerySolution) -> List[str]:
         """Return deduplicated graph-top-k + reranked dense-top-k context."""
-        if getattr(self.global_config, 'sef_enabled', False):
-            from .qa_rescue_adapter import HippoRescueAdapter
-            adapter = HippoRescueAdapter(self)
-            try:
-                passages, _ = adapter.initial(query_solution.question, query_solution)
-                return [p.text for p in passages]
-            finally:
-                adapter.close()
         final_passages = list(query_solution.docs[:self.global_config.qa_top_k])
-        if self.global_config.qa_dense_top_k == 0:
+        if not self.global_config.dense_enabled:
             return final_passages
 
         dense_doc_ids, _ = self.dense_passage_retrieval(query_solution.question)
@@ -1153,7 +1145,7 @@ class HippoRAG:
         reranked_indices = self.passage_reranker.rerank(
             query_solution.question,
             dense_passages,
-            self.global_config.qa_dense_top_k,
+            self.global_config.qa_dense_top_k, strict=True,
         )
         reranked_dense_passages = [dense_passages[idx] for idx in reranked_indices]
 
@@ -1164,6 +1156,16 @@ class HippoRAG:
                 seen.add(passage)
                 merged.append(passage)
         return merged
+
+    def _native_qa(self, queries):
+        """Unmodified upstream QA on selected passages, with no extension routing."""
+        from types import SimpleNamespace
+        reader = object.__new__(HippoRAG)
+        reader.global_config = SimpleNamespace(egr_enabled=False, dense_enabled=False,
+            qa_top_k=max(len(q.docs) for q in queries), dataset=self.global_config.dataset)
+        reader.qa_llm = self.qa_llm
+        reader.prompt_template_manager = self.prompt_template_manager
+        return reader.qa(queries)
 
     def qa(self, queries: List[QuerySolution]) -> Tuple[List[QuerySolution], List[str], List[Dict]]:
         """
@@ -1183,33 +1185,10 @@ class HippoRAG:
         ensure_list_input(queries, "queries")
         if not queries:
             return [], [], []
-        if getattr(self.global_config, 'jcr_enabled', False):
-            from .jcr_adapter import run_jcr
-            results = [run_jcr(self, solution) for solution in queries]
+        if getattr(self.global_config, 'egr_enabled', False):
+            from .egr_adapter import run_egr
+            results = [run_egr(self, solution) for solution in queries]
             return tuple(list(values) for values in zip(*results))
-        if getattr(self.global_config, 'sequential_rescue_enabled', False):
-            from .qa_rescue_adapter import HippoRescueAdapter
-            from concurrent.futures import ThreadPoolExecutor
-            solutions, responses, metadata = [], [], []
-            def process(solution):
-                adapter = HippoRescueAdapter(self)
-                try:
-                    result = adapter.run_persisted(solution)
-                finally:
-                    adapter.close()
-                solution.answer = result['answer']
-                solution.docs = [p.text for p in result['context']]
-                # Original retrieval scores do not apply to the accumulated pool.
-                solution.doc_scores = None
-                solution.doc_metadata = [{'passage_id': p.id, 'sources': p.sources} for p in result['context']]
-                solution.qa_trace = {k: v for k, v in result.items() if k != 'context'}
-                return solution, json.dumps(solution.qa_trace, ensure_ascii=False), {'qa_rescue': solution.qa_trace}
-            workers = self.global_config.qa_workers
-            with ThreadPoolExecutor(max_workers=workers) as executor:
-                for offset in range(0, len(queries), workers):
-                    for solution, response, meta in executor.map(process, queries[offset:offset + workers]):
-                        solutions.append(solution); responses.append(response); metadata.append(meta)
-            return solutions, responses, metadata
         #Running inference for QA
         all_qa_messages = []
 
@@ -1218,10 +1197,7 @@ class HippoRAG:
             # Keep the final graph/PPR top-k and merge it with an independently
             # ranked dense top-k.  Exact passage duplicates are removed while
             # preserving the graph result order first.
-            # Native QA path: exact upstream slicing, no extension selection.
-            if self.global_config.sef_enabled or self.global_config.qa_dense_top_k:
-                raise ValueError('Native QA forbids SEF/Dense evidence modification')
-            retrieved_passages = query_solution.docs[:self.global_config.qa_top_k]
+            retrieved_passages = self._get_qa_passages(query_solution) if self.global_config.dense_enabled else query_solution.docs[:self.global_config.qa_top_k]
 
             prompt_user = ''
             for passage in retrieved_passages:

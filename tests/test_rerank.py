@@ -5,7 +5,9 @@ from hipporag.rerank import DSPyFilter
 
 class DSPyFilterParseTest(unittest.TestCase):
     def make_filter(self):
-        return DSPyFilter.__new__(DSPyFilter)
+        instance = DSPyFilter.__new__(DSPyFilter)
+        instance.last_usage = {}
+        return instance
 
     def test_parse_filter_distinguishes_valid_empty_from_nonempty(self):
         filter_ = self.make_filter()
