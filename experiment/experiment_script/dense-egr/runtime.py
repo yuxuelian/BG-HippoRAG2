@@ -1,0 +1,91 @@
+"""Source-backed runner. Never builds indexes; requires explicit frozen site manifest.
+The site factory owns existing endpoint clients and sealed-index loading only.
+"""
+import argparse,concurrent.futures,hashlib,importlib,json,time,subprocess
+from pathlib import Path
+from common import ROOT,SHARED,OUTPUT,ARMS,atomic
+ARMS={**ARMS,'egr-no-retrieval':dict(ARMS['egr']),'full-chain':dict(ARMS['egr'])}
+
+def sha(path):return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+def readrows(p):
+ rows=[json.loads(l) for l in Path(p).read_text().splitlines() if l.strip()]
+ assert all(set(r)=={'id','question'} and isinstance(r['question'],str) for r in rows)
+ assert len({r['id'] for r in rows})==len(rows);return rows
+
+def main():
+ ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--manifest',type=Path,required=True);ap.add_argument('--arm',choices=list(ARMS),required=True);ap.add_argument('--stage',choices=['smoke-1','smoke-100','full'],required=True);ap.add_argument('--run-id',required=True);ap.add_argument('--approval',type=Path);a=ap.parse_args()
+ cfg=json.loads(a.manifest.read_text());required=['dataset','runtime','factory','index_manifest','source_commit','model_identity','prompt_hash','config_hash','comparability_key','baseline_snapshot','call_bound','endpoint'];assert all(k in cfg for k in required)
+ assert cfg['dataset'] in ('hotpotqa','two_wiki','musique')
+ assert (ROOT/'src/hipporag/egr_adapter.py').exists(),'Use the Dense/EGR source worktree, not the historical source checkout'
+ if cfg.get('experiment')=='ablation':assert cfg['dataset']=='hotpotqa'
+ from urllib.parse import urlparse
+ assert urlparse(cfg['endpoint']).hostname in ('127.0.0.1','localhost','::1'),'non-loopback requires separately approved bounded runner'
+ current=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
+ src_tree=subprocess.check_output(['git','rev-parse','HEAD:src'],cwd=ROOT,text=True).strip()
+ # Source content identity is the src tree; experiment-script commits must not invalidate a frozen arm.
+ if 'src_tree' in cfg: assert src_tree==cfg['src_tree'],'src tree changed'
+ else: assert current==cfg['source_commit']
+ assert sha(cfg['index_manifest'])==cfg['index_manifest_sha256']
+ rows=readrows(cfg['runtime']);assert len(rows)>=100
+ run=OUTPUT/a.run_id/cfg['dataset']/a.arm/a.stage;run.resolve().relative_to(OUTPUT.resolve());assert not run.exists(),'never overwrite run'
+ n={'smoke-1':1,'smoke-100':100,'full':len(rows)}[a.stage];selected=rows[:n]
+ manifest={**cfg,'runtime_sha256':sha(cfg['runtime']),'ordered_ids':[r['id'] for r in rows],'stage':a.stage,'arm':a.arm,'switches':ARMS[a.arm],'workers':10,'requested':n,'gold_exposed_to_models':False,'status':'running'}
+ approval=None
+ if a.stage!='smoke-1':
+  startup=run.parent/'smoke-1/run-manifest.json';previous=json.loads(startup.read_text());assert previous['status']=='complete' and previous['runtime_sha256']==manifest['runtime_sha256']
+ if a.stage=='full':
+  assert a.approval;approval=json.loads(a.approval.read_text());audit=run.parent/'smoke-100/run-manifest.json';prior=json.loads(audit.read_text())
+  assert approval['approved'] is True and approval['audit_sha256']==sha(audit) and approval['arm']==a.arm and prior['status']=='complete'
+  assert all(prior[k]==manifest[k] for k in ['source_commit','runtime_sha256','comparability_key','prompt_hash','config_hash','arm'])
+ # Factory must verify sealed index readonly, actual /models identities, use one RAG instance,
+ # and return QA object plus preflight evidence. No arbitrary config is inferred here.
+ module,func=cfg['factory'].split(':');factory=getattr(importlib.import_module(module),func)
+ rag,evidence=factory(cfg=cfg,switches=ARMS[a.arm],output_root=str(run))
+ assert evidence['index_readonly'] and evidence['model_verified'] and evidence['single_index']
+ assert rag.global_config.qa_top_k==5
+ from budget import BudgetedLLM
+ guard=BudgetedLLM(rag.qa_llm,cfg['call_bound']);rag.qa_llm=guard
+ # Guard native fact-filter inference separately if exposed by this backend.
+ retrieval_guard=None
+ if getattr(rag,'rerank_filter',None) is not None:
+  retrieval_guard=BudgetedLLM(rag.extraction_llm,cfg['retrieval_call_bound'])
+  rag.rerank_filter.llm_infer_fn=retrieval_guard.infer
+ if a.stage=='smoke-100' and a.arm!='native5':
+  snapshot=json.loads(Path(cfg['baseline_snapshot']).read_text())
+  assert snapshot['comparability_key']==cfg['comparability_key'] and snapshot['status']=='complete'
+  assert snapshot.get('switches')==ARMS['native5']
+ assert all(getattr(rag.global_config,k)==v for k,v in ARMS[a.arm].items())
+ manifest['preflight']=evidence;atomic(run/'run-manifest.json',manifest)
+ from controls import egr_control
+ control=egr_control(disable_gate=a.arm=='full-chain',no_retrieval=a.arm=='egr-no-retrieval',bridge_top_k=cfg.get('bridge_top_k',3),budget_offset=cfg.get('budget_offset',2));control.__enter__()
+ if a.stage=='full':
+  import shutil
+  for row in rows[:100]:
+   name=hashlib.sha256(str(row['id']).encode()).hexdigest()+'.json';src=run.parent/'smoke-100/items'/name;dst=run/'items'/name;dst.parent.mkdir(exist_ok=True);shutil.copy2(src,dst);assert sha(src)==sha(dst)
+ def one(row):
+  from hipporag.utils.misc_utils import compute_mdhash_id
+  t=time.monotonic();sol=rag.retrieve([row['question']])[0];initial=rag._get_qa_passages(sol) if ARMS[a.arm]['dense_enabled'] else list(sol.docs[:5]);initial_ids=[compute_mdhash_id(p,prefix='chunk-') for p in initial]
+  answers,raw,meta=rag.qa([sol]);answer=answers[0]
+  record={'id':row['id'],'question':row['question'],'answer':answer.answer,'initial_context_ids':initial_ids,'context_ids':[compute_mdhash_id(p,prefix='chunk-') for p in (answer.docs if ARMS[a.arm]['egr_enabled'] and meta[0].get('egr_chain_called') else initial)],'raw':raw[0],'metadata':meta[0],'trace':answer.qa_trace,'elapsed_seconds':time.monotonic()-t,'arm':a.arm,'gold_exposed_to_models':False}
+  name=hashlib.sha256(str(row['id']).encode()).hexdigest()+'.json';atomic(run/'items'/name,record)
+ def attempt(row):
+  try:one(row);return None
+  except Exception as e:
+   import traceback
+   atomic(run/'failures'/(hashlib.sha256(str(row['id']).encode()).hexdigest()+'.json'),{'id':row['id'],'error':type(e).__name__,'message':str(e),'traceback':traceback.format_exc()});return row['id']
+ try:
+  todo=selected[100:] if a.stage=='full' else selected
+  with concurrent.futures.ThreadPoolExecutor(max_workers=10) as pool:failures=[x for x in pool.map(attempt,todo) if x]
+  manifest['failed_ids']=failures
+  if failures:raise RuntimeError(f'{len(failures)} items failed; inspect failures/')
+  if guard.errors or (retrieval_guard and retrieval_guard.errors):raise RuntimeError('inference accounting errors; run cannot pass audit')
+  manifest.update(status='complete',completed=n,reused=100 if a.stage=='full' else 0)
+ except Exception as e:
+  manifest.update(status='failed',error=type(e).__name__);raise
+ finally:
+  manifest['qa_usage']=guard.report()
+  manifest['retrieval_usage']=retrieval_guard.report() if retrieval_guard else {'status':'not_exposed'}
+  atomic(run/'run-manifest.json',manifest)
+  control.__exit__(None,None,None)
+  if hasattr(rag,'close'):rag.close()
+if __name__=='__main__':main()

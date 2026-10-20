@@ -1,0 +1,10 @@
+#!/usr/bin/env python3
+"""Offline analysis for finalized resources records, or display frozen design."""
+import sys
+if '--records' in sys.argv:
+ from analysis import main
+ sys.argv += ['--experiment','resources']
+ main()
+else:
+ from common import execute
+ execute('resources')

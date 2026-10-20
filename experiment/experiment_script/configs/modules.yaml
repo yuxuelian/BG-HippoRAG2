@@ -1,0 +1,12 @@
+# Only extension switches. Both false selects native HippoRAG2 QA.
+egr_enabled: false
+dense_enabled: false
+qa_top_k: 5
+qa_dense_candidate_top_k: 30
+qa_dense_top_k: 5
+qa_workers: 10
+# Set these when enabling extensions; no secrets belong in this file.
+reranker_base_url: null
+reranker_model_name: null
+qa_tokenizer_url: null
+egr_subqueries: null
