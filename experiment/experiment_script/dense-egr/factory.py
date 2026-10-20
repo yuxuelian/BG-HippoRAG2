@@ -3,6 +3,17 @@ import json,hashlib,os
 from pathlib import Path
 import urllib.request
 
+class IdBoundPlans(dict):
+ """Thread-local ID lookup prevents same-question records sharing different plans."""
+ def __init__(self, rows):
+  import threading
+  self.rows=rows;self.local=threading.local()
+ def bind_id(self,id):self.local.id=id
+ def get(self,question,default=None):
+  row=self.rows[getattr(self.local,'id',None)]
+  assert row['question']==question
+  return row['decomposed_questions']
+
 def create(*,cfg,switches,output_root):
  from hipporag.HippoRAG import HippoRAG
  from hipporag.utils.config_utils import BaseConfig
@@ -45,7 +56,8 @@ def create(*,cfg,switches,output_root):
   if key in producer_identity:settings[key]=producer_identity[key]
  settings['llm_name']=producer
  if switches['egr_enabled']:
-  settings['egr_subqueries']=json.loads(Path(cfg['subqueries']).read_text())
+  plans=json.loads(Path(cfg['subqueries']).read_text())
+  settings['egr_subqueries']=IdBoundPlans(plans['by_id']) if 'by_id' in plans else plans
  rag=HippoRAG(global_config=BaseConfig(**settings))
  # Validate and materialize the sealed retrieval state before replacing QA.
  rag.prepare_retrieval_objects()
