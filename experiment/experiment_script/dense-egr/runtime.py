@@ -82,12 +82,16 @@ def main():
   import shutil
   for row in rows[:100]:
    name=hashlib.sha256(str(row['id']).encode()).hexdigest()+'.json';src=run.parent/'smoke-100/items'/name;dst=run/'items'/name;dst.parent.mkdir(exist_ok=True);shutil.copy2(src,dst);assert sha(src)==sha(dst)
+ from native_cache import load as load_native_cache,decode as decode_native_cache
+ native_cache=load_native_cache(cfg)
  def one(row):
   if hasattr(rag.global_config.egr_subqueries,'bind_id'):rag.global_config.egr_subqueries.bind_id(row['id'])
   from hipporag.utils.misc_utils import compute_mdhash_id
-  t=time.monotonic();sol=rag.retrieve([row['question']])[0];initial=rag._get_qa_passages(sol) if ARMS[a.arm]['dense_enabled'] else list(sol.docs[:5]);initial_ids=[compute_mdhash_id(p,prefix='chunk-') for p in initial]
+  t=time.monotonic();sol=decode_native_cache(native_cache.get(row['id']),cfg,row);cache_hit=sol is not None
+  if sol is None:sol=rag.retrieve([row['question']])[0]
+  initial=rag._get_qa_passages(sol) if ARMS[a.arm]['dense_enabled'] else list(sol.docs[:5]);initial_ids=[compute_mdhash_id(p,prefix='chunk-') for p in initial]
   answers,raw,meta=rag.qa([sol]);answer=answers[0]
-  record={'id':row['id'],'question':row['question'],'answer':answer.answer,'final_k':len(answer.docs) if ARMS[a.arm]['egr_enabled'] else len(initial),'cost':meter.report() if meter else None,'initial_context_ids':initial_ids,'context_ids':[compute_mdhash_id(p,prefix='chunk-') for p in (answer.docs if ARMS[a.arm]['egr_enabled'] and meta[0].get('egr_chain_called') else initial)],'raw':raw[0],'metadata':meta[0],'trace':answer.qa_trace,'elapsed_seconds':time.monotonic()-t,'arm':a.arm,'gold_exposed_to_models':False}
+  record={'id':row['id'],'question':row['question'],'answer':answer.answer,'native_cache_hit':cache_hit,'final_k':len(answer.docs) if ARMS[a.arm]['egr_enabled'] else len(initial),'cost':meter.report() if meter else None,'initial_context_ids':initial_ids,'context_ids':[compute_mdhash_id(p,prefix='chunk-') for p in (answer.docs if ARMS[a.arm]['egr_enabled'] and meta[0].get('egr_chain_called') else initial)],'raw':raw[0],'metadata':meta[0],'trace':answer.qa_trace,'elapsed_seconds':time.monotonic()-t,'arm':a.arm,'gold_exposed_to_models':False}
   name=hashlib.sha256(str(row['id']).encode()).hexdigest()+'.json';atomic(run/'items'/name,record)
  def attempt(row):
   try:one(row);return None
