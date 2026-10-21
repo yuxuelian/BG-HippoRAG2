@@ -15,10 +15,13 @@ def main():
  rows=[json.loads(l) for l in Path(cfg['runtime']).read_text().splitlines() if l.strip()]
  checkpoint=OUTPUT/'coverage'/a.name/(cfg['dataset']+f'-native{a.topk}-checkpoint.json')
  out=json.loads(checkpoint.read_text()) if checkpoint.exists() else {}
+ from native_cache import load,decode
+ caches=load(cfg)
  try:
   for row in rows:
    if row['id'] in out:continue
-   sol=rag.retrieve([row['question']],num_to_retrieve=a.topk)[0]
+   sol=decode(caches.get(row['id']),cfg,row,top_k=a.topk)
+   if sol is None:sol=rag.retrieve([row['question']],num_to_retrieve=a.topk)[0]
    out[row['id']]=[compute_mdhash_id(p,prefix='chunk-') for p in sol.docs[:a.topk]]
    atomic(checkpoint,out)
  finally:

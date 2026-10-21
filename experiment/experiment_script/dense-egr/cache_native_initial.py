@@ -1,5 +1,5 @@
 """Cache original Native retrieval for one dataset; run datasets serially.
-Writes only native_top5_cache into the user-authorized enriched shared JSONL.
+Writes only native_top20_cache into the user-authorized enriched shared JSONL.
 Does not pass source Gold/decompositions to retrieval. Atomic per-item checkpoints.
 """
 import argparse,json,os,time
@@ -20,13 +20,13 @@ def main():
  started=time.monotonic()
  def one(row):
   path=out/'items'/(row['id']+'.json')
-  cache=json.loads(path.read_text()) if path.exists() else row.get('native_top5_cache')
+  cache=json.loads(path.read_text()) if path.exists() else row.get('native_top20_cache')
   if decode(cache,cfg,{'id':row['id'],'question':row['question']}) is not None:return row['id'],cache
-  sol=rag.retrieve([row['question']])[0];cache=encode(sol,cfg,row['id']);atomic(path,cache);return row['id'],cache
+  sol=rag.retrieve([row['question']],num_to_retrieve=20)[0];cache=encode(sol,cfg,row['id']);atomic(path,cache);return row['id'],cache
  try:
   with ThreadPoolExecutor(max_workers=a.workers) as pool:results=dict(pool.map(one,rows))
   assert source.read_bytes()==before,'source changed concurrently; refusing overwrite'
-  for row in rows:row['native_top5_cache']=results[row['id']]
+  for row in rows:row['native_top20_cache']=results[row['id']]
   tmp=source.with_suffix('.jsonl.native-cache-tmp');tmp.write_text(''.join(json.dumps(r,ensure_ascii=False)+'\n' for r in rows));os.replace(tmp,source)
   atomic(out/'manifest.json',{'status':'complete','count':len(rows),'identity':identity(cfg),'workers':a.workers,'elapsed_seconds':time.monotonic()-started,'fact_filter_usage':guard.report(),'gold_exposed':False})
  finally:
