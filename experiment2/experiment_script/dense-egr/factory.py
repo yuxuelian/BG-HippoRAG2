@@ -55,12 +55,14 @@ def create(*,cfg,switches,output_root):
  for key in ('temperature','seed','response_format'):
   if key in producer_identity:settings[key]=producer_identity[key]
  settings['llm_name']=producer
- if switches['egr_enabled']:
-  from shared_cache import LazyPlans
-  settings['egr_subqueries']=LazyPlans(cfg,output_root)
+ # Install stateful lazy plans only after BaseConfig serialization during init.
+ # dataclasses.asdict reconstructs dict subclasses and cannot copy clients/locks.
  rag=HippoRAG(global_config=BaseConfig(**settings))
  # Validate and materialize the sealed retrieval state before replacing QA.
  rag.prepare_retrieval_objects()
+ if switches['egr_enabled']:
+  from shared_cache import LazyPlans
+  rag.global_config.egr_subqueries=LazyPlans(cfg,output_root)
  from hipporag.llm.openai_gpt import CacheOpenAI
  qa_cfg=BaseConfig(llm_name=cfg['model_identity'],llm_base_url=cfg['endpoint'],llm_api_key_env=None,temperature=0,max_new_tokens=settings['max_new_tokens'],max_retry_attempts=0,llm_cache_dir=str(Path(output_root)/'llm-cache'),llm_extra_body={'enable_thinking':False,'chat_template_kwargs':{'enable_thinking':False}})
  qa=CacheOpenAI.from_experiment_config(qa_cfg)
