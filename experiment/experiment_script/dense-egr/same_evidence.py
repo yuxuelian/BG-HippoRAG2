@@ -84,7 +84,10 @@ def execute(args):
  elif len(rows)!=100:raise ValueError('smoke snapshot must contain 100 items')
  selected=rows[:1] if stage=='smoke-1' else rows
  out=Path(args.output);out.resolve().relative_to(OUTPUT.resolve())
- if out.exists():raise ValueError('run output exists')
+ previous=read(out/'manifest.json') if args.resume else None
+ if out.exists() and not args.resume:raise ValueError('run output exists')
+ if previous:
+  if previous['snapshot_sha256']!=contract['snapshot_sha256'] or previous['stage']!=stage:raise ValueError('resume identity mismatch')
  if stage=='smoke-100':
   if not args.startup:raise ValueError('smoke-1 evidence required')
   s=read(Path(args.startup)/'manifest.json')
@@ -108,11 +111,16 @@ def execute(args):
   retrieval=BudgetedLLM(rag.extraction_llm,args.max_retrieval_calls);rag.rerank_filter.llm_infer_fn=retrieval.infer
  out.mkdir(parents=True,exist_ok=True)
  run={'schema':'same-evidence-run-v1','stage':stage,'status':'running','snapshot_sha256':contract['snapshot_sha256'],'baseline_manifest_sha256':contract['baseline_manifest_sha256'],'count':len(selected),'qa_call_bound':args.max_qa_calls,'retrieval_call_bound':args.max_retrieval_calls,'dataset':m['dataset'],'gold_used':False,'initial_native_qa':'reused from audited baseline'}
+ run['workers']=args.workers
+ if previous:run['resume_prior']=previous
  atomic(out/'manifest.json',run)
- try:
-  # Sequential query workers avoid changing frozen-model behavior through parallel arms;
-  # dataset processes are sequential; resource usage remains explicitly recorded.
-  for e,(_,x,p) in zip(selected,base,strict=False):
+ def one(pair):
+   e,(_,x,p)=pair
+   dest=item_path(out,e['id'])
+   if dest.exists():
+    saved=read(dest)
+    if saved['id']!=e['id'] or saved['baseline_item_sha256']!=digest(p):raise ValueError('resume item mismatch')
+    return
    if hasattr(rag.global_config.egr_subqueries,'bind_id'):rag.global_config.egr_subqueries.bind_id(e['id'])
    decision=decide(e['question'],x['answer'],e['contexts']);start=time.monotonic()
    if decision.route_to_repair:
@@ -122,12 +130,19 @@ def execute(args):
    else:answer=x['answer'];final_ids=e['context_ids'];meta={}
    record={'id':e['id'],'question':e['question'],'answer':answer,'baseline_answer':x['answer'],'initial_context_ids':e['context_ids'],'context_ids':final_ids,'gate':decision.to_dict(),'routed':decision.route_to_repair,'egr':meta,'baseline_item_sha256':digest(p),'repair_elapsed_seconds':time.monotonic()-start}
    atomic(item_path(out,e['id']),record)
+ try:
+  from concurrent.futures import ThreadPoolExecutor
+  with ThreadPoolExecutor(max_workers=args.workers) as pool:list(pool.map(one,zip(selected,base,strict=False)))
   if guard.errors or (retrieval and retrieval.errors):raise RuntimeError('usage/accounting error')
   run.update(status='complete',completed=len(selected))
  except BaseException as exc:
   run.update(status='failed',error=repr(exc));raise
  finally:
   run['qa_usage']=guard.report();run['retrieval_usage']=retrieval.report() if retrieval else {'status':'not_exposed'}
+  if previous:
+   for key in ('qa_usage','retrieval_usage'):
+    for field in ('attempted','completed','errors','prompt_tokens','completion_tokens'):
+     if field in run[key]:run[key][field]+=previous.get(key,{}).get(field,0)
   atomic(out/'manifest.json',run)
   if hasattr(rag,'close'):rag.close()
  print(json.dumps(run,ensure_ascii=False,indent=2))
@@ -135,6 +150,6 @@ def execute(args):
 def main():
  p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='cmd',required=True)
  a=sub.add_parser('snapshot');a.add_argument('--baseline',required=True,type=Path);a.add_argument('--runtime',required=True,type=Path);a.add_argument('--output',required=True,type=Path);a.set_defaults(fn=snapshot)
- e=sub.add_parser('run');e.add_argument('--snapshot',required=True,type=Path);e.add_argument('--runtime',required=True,type=Path);e.add_argument('--site-manifest',required=True,type=Path);e.add_argument('--output',required=True,type=Path);e.add_argument('--stage',choices=['smoke-1','smoke-100','full'],required=True);e.add_argument('--approval',type=Path);e.add_argument('--startup',type=Path);e.add_argument('--max-qa-calls',type=int,default=1200);e.add_argument('--max-retrieval-calls',type=int,default=1200);e.set_defaults(fn=execute)
+ e=sub.add_parser('run');e.add_argument('--snapshot',required=True,type=Path);e.add_argument('--runtime',required=True,type=Path);e.add_argument('--site-manifest',required=True,type=Path);e.add_argument('--output',required=True,type=Path);e.add_argument('--stage',choices=['smoke-1','smoke-100','full'],required=True);e.add_argument('--approval',type=Path);e.add_argument('--resume',action='store_true');e.add_argument('--workers',type=int,default=10);e.add_argument('--startup',type=Path);e.add_argument('--max-qa-calls',type=int,default=1200);e.add_argument('--max-retrieval-calls',type=int,default=1200);e.set_defaults(fn=execute)
  args=p.parse_args();args.fn(args)
 if __name__=='__main__':main()
