@@ -12,7 +12,7 @@ def metrics(items, gold):
     result = []
     for i, (_, x) in items.items():
         g = gold[i]; expected = {md5(v['title'], v['text']) for v in g['gold_evidence']['evidence']}
-        initial, final = x['initial_context_ids'], x['context_ids']; assert expected
+        initial, final = x.get('initial_context_ids', x['context_ids']), x['context_ids']; assert expected
         assert len(initial) == len(set(initial)) and len(final) == len(set(final))
         result.append({'id': i, 'em': em(x['answer'], g['answers']), 'token_f1': f1(x['answer'], g['answers']),
             'final_recall': len(expected & set(final))/len(expected), 'final_fcr': expected <= set(final),
