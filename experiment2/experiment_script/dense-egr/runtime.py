@@ -29,6 +29,13 @@ def main():
  assert sha(cfg['index_manifest'])==cfg['index_manifest_sha256']
  rows=readrows(cfg['runtime']);assert len(rows)>=100
  run=OUTPUT/a.run_id/cfg['dataset']/a.arm/a.stage;run.resolve().relative_to(OUTPUT.resolve());run.mkdir(parents=True,exist_ok=True)
+ previous_path=run/'run-manifest.json'
+ previous=json.loads(previous_path.read_text()) if previous_path.exists() else None
+ if previous:
+  assert previous['runtime_sha256']==sha(cfg['runtime']) and previous['comparability_key']==cfg['comparability_key'], 'resume input/config mismatch'
+  history=run/'manifest-history';history.mkdir(exist_ok=True)
+  prior_hash=sha(previous_path)
+  atomic(history/(prior_hash+'.json'),previous)
  n={'smoke-1':1,'smoke-100':100,'full':len(rows)}[a.stage];selected=rows[:n]
  manifest={**cfg,'runtime_sha256':sha(cfg['runtime']),'ordered_ids':[r['id'] for r in rows],'stage':a.stage,'arm':a.arm,'switches':ARMS[a.arm],'workers':10,'requested':n,'gold_exposed_to_models':False,'status':'running'}
  approval=None
@@ -119,7 +126,11 @@ def main():
    if item.exists():
     prior=json.loads(item.read_text())
     if prior.get('status')=='success' and prior.get('contract')==contract and prior.get('id')==row['id']:return None
-   one(row);return None
+   one(row)
+   failed=run/'failures'/(hashlib.sha256(str(row['id']).encode()).hexdigest()+'.json')
+   if failed.exists():
+    atomic(run/'recovered-failures'/failed.name,json.loads(failed.read_text()));failed.unlink()
+   return None
   except Exception as e:
    import traceback
    atomic(run/'failures'/(hashlib.sha256(str(row['id']).encode()).hexdigest()+'.json'),{'id':row['id'],'error':type(e).__name__,'message':str(e),'traceback':traceback.format_exc()});return row['id']
@@ -136,6 +147,11 @@ def main():
   if meter:manifest['cost_totals']=meter.report()
   manifest['qa_usage']=guard.report()
   manifest['retrieval_usage']=retrieval_guard.report() if retrieval_guard else {'status':'not_exposed'}
+  if previous:
+   manifest['resume_prior_manifest_sha256']=prior_hash
+   for usage_key in ('qa_usage','retrieval_usage'):
+    for field in ('attempted','completed','errors','prompt_tokens','completion_tokens'):
+     if field in manifest[usage_key]:manifest[usage_key][field]+=previous.get(usage_key,{}).get(field,0)
   atomic(run/'run-manifest.json',manifest)
   control.__exit__(None,None,None)
   if hasattr(rag,'close'):rag.close()
