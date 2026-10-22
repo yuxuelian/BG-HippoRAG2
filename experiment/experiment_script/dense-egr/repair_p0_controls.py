@@ -20,7 +20,7 @@ def main():
    for r in inp:
     s=read(root/'p0-snapshots'/(hashlib.sha256(r['id'].encode()).hexdigest()+'.json'));docs=s['native20'][:10 if arm=='native10' else len(s['dense_docs'])]
     path,x=rr[r['id']];ids=list(map(hid,docs))
-    if x['initial_context_ids']==ids and x['context_ids']==ids:continue
+    if x.get('initial_context_ids',x['context_ids'])==ids and x['context_ids']==ids:continue
     pending.append((r,docs,path,ids))
    def one(task):
     r,docs,path,ids=task;start=time.monotonic();ans,raw,meta=rag._native_qa([QuerySolution(question=r['question'],docs=docs)])

@@ -134,6 +134,13 @@ def execute(ds, workers):
     paired = rows(root / 'frozen-egr/items')
     journal = root / 'p0-repair-journal.json'
     state = read(journal) if journal.exists() else {'version': VERSION, 'dataset': ds, 'status': 'running', 'arms': {}}
+    previous_qa = state.get('qa_usage', {})
+    previous_retrieval = state.get('retrieval_usage', {})
+    def cumulative(guard, previous):
+        current = guard.report()
+        for key in ['attempted','completed','errors','prompt_tokens','completion_tokens']:
+            current[key] += previous.get(key, 0)
+        return current
     lock = threading.Lock(); active = 0; maxactive = 0
     def bounded_map(fn, iterable):
         # At most workers tasks in flight, rather than submit 1000 future owners.
@@ -167,7 +174,7 @@ def execute(ds, workers):
                 candidates.append((not bool(x.get('native_cache_hit')), name != ('dense' if dense else 'native5'), native_answer(x), m, str(p)))
         for name, rs in extra.items():
             p, x = rs[r['id']]
-            if x['initial_context_ids'] == ids and x['context_ids'] == ids:
+            if x.get('initial_context_ids', x['context_ids']) == ids and x['context_ids'] == ids:
                 candidates.append((False, False, x['answer'], x.get('metadata', {}), str(p)))
         if candidates:
             chosen = sorted(candidates, key=lambda c: c[:2])[0]
@@ -268,11 +275,11 @@ def execute(ds, workers):
                 'status': 'success', 'repair_elapsed_seconds': 0, 'baseline_item_sha256': sha(allrows['native5'][r['id']][0]),
                 'p0_repair': {'version': VERSION, 'copied_from': str(allrows['egr'][r['id']][0]), 'model_calls': 0}}
             atomic(p, record)
-        state.update(status='complete', qa_usage=guard.report(), retrieval_usage=rg.report(), workers=workers,
+        state.update(status='complete', qa_usage=cumulative(guard, previous_qa), retrieval_usage=cumulative(rg, previous_retrieval), workers=workers,
                      verified_peak_concurrent_tasks=maxactive, preflight=preflight)
         atomic(journal, state)
     except BaseException as e:
-        state.update(status='failed', error=repr(e), qa_usage=guard.report(), retrieval_usage=rg.report()); atomic(journal, state); raise
+        state.update(status='failed', error=repr(e), qa_usage=cumulative(guard, previous_qa), retrieval_usage=cumulative(rg, previous_retrieval)); atomic(journal, state); raise
     finally:
         if hasattr(rag, 'close'): rag.close()
 
