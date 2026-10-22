@@ -42,6 +42,24 @@ class SupplementTests(unittest.TestCase):
         invalid=calls.wrap(lambda:('A',{},False),'qa')
         with self.assertRaises(ValueError): invalid()
 
+    def test_actual_vs_logical_usage(self):
+        events=[{'prompt_tokens':8,'completion_tokens':2,'cache_hit':False},
+                {'prompt_tokens':8,'completion_tokens':2,'cache_hit':True}]
+        usage=runtime.totals(events)
+        self.assertEqual(usage['calls'],2);self.assertEqual(usage['new_api_calls'],1)
+        self.assertEqual(usage['new_api_prompt_tokens'],8)
+
+    def test_response_local_resource_usage(self):
+        meter=runtime.Calls();meter.start()
+        response=SimpleNamespace(usage=SimpleNamespace(prompt_tokens=17))
+        emb=SimpleNamespace(client=SimpleNamespace(embeddings=SimpleNamespace(create=lambda **kw:response)))
+        rerank_response=SimpleNamespace(raise_for_status=lambda:None,json=lambda:{'usage':{'total_tokens':23}})
+        rerank=SimpleNamespace(client=SimpleNamespace(post=lambda *a,**kw:rerank_response))
+        rag=SimpleNamespace(embedding_model=emb,passage_reranker=rerank)
+        meter.patch_resources(rag)
+        emb.client.embeddings.create(input=['Q']);rerank.client.post('local')
+        self.assertEqual([x['prompt_tokens'] for x in meter.resources()],[17,23])
+
     def test_success_only_resume(self):
         with tempfile.TemporaryDirectory() as root:
             p=Path(root)/'item.json'

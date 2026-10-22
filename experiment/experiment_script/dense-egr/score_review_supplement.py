@@ -9,7 +9,19 @@ from pathlib import Path
 import statistics
 from review_supplement import OWNER, SEALED, atomic, digest, hid, item_path, read, sha
 from score_generic import em, f1
-from paired_statistics import compare
+
+
+def compare(left, right):
+    """Match the frozen paper evaluator's RNG/quantile semantics exactly."""
+    import numpy as np
+    if not left or set(left) != set(right): raise ValueError('same nonempty IDs required')
+    ids=sorted(left); delta=np.array([right[k]-left[k] for k in ids],dtype=float)
+    rng=np.random.default_rng(42)
+    draws=np.concatenate([rng.choice(delta,(100,len(ids))).mean(1) for _ in range(100)])
+    return {'n':len(ids),'baseline':float(np.mean(list(left.values()))),'candidate':float(np.mean(list(right.values()))),
+        'delta':float(delta.mean()),'wins':int((delta>0).sum()),'ties':int((delta==0).sum()),'losses':int((delta<0).sum()),
+        'bootstrap_95_ci':np.quantile(draws,[.025,.975]).tolist(),'seed':42,'bootstrap_samples':10000,
+        'implementation':'numpy.default_rng / linear quantile; finalize_p0_inplace.bootstrap compatible'}
 
 
 def evidence_metrics(ids, gold):
@@ -60,7 +72,8 @@ def score(run):
     for arm in sorted({x['arm'] for x in rows}):
         armrows = [r for r in rows if r['arm']==arm]
         summaries[arm] = {'n':len(armrows),**{k:statistics.mean(r[k] for r in armrows) for k in fields},
-            'new_qa_usage':{k:sum(r['usage'][k] for r in armrows) for k in ('calls','prompt_tokens','completion_tokens','cache_hits')},
+            'new_qa_usage':{k:sum(r['usage'][k] for r in armrows) for k in ('calls','prompt_tokens','completion_tokens','cache_hits','new_api_calls','new_api_prompt_tokens','new_api_completion_tokens')},
+            'usage_semantics':'calls/tokens include cache logical usage; new_api_* exclude cache hits',
             'cached_native_calls':sum(r['cached_native_usage'] is not None for r in armrows),
             'cached_native_prompt_tokens':sum((r['cached_native_usage'] or {}).get('prompt_tokens',0) for r in armrows),
             'cached_native_completion_tokens':sum((r['cached_native_usage'] or {}).get('completion_tokens',0) for r in armrows)}
@@ -77,7 +90,8 @@ def score(run):
         'cost_scope':manifest['cost_scope'],'gold_sha256':sha(gp),'run_manifest_sha256':sha(run/'run-manifest.json'),
         'runtime_gold_isolation':'allowlisted projection; scoring only after closed success artifacts',
         'coverage':[x['coverage'] for x in items],
-        'unavailable':{'embedding_reranker_tokens':'N/A: clients do not expose API token usage',
+        'resource_calls':[e for x in items for e in x.get('resource_calls',[])],
+        'unavailable':{'reranker_tokens':'N/A only when actual rerank response has no usage; inspect resource_calls',
             'semantic_binding_accuracy':'N/A: no independent entailment labels',
             'production_end_to_end_latency':'N/A: initial retrieval/decomposition/Native QA reused'},
         'actual_new_usage':manifest['per_item_usage']}

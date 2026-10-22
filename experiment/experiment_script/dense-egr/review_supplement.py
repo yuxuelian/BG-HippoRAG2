@@ -83,8 +83,33 @@ def reusable(path, contract, qid):
 class Calls:
     """Per-thread actual LLM usage, no global query lock and no fabricated tokens."""
     def __init__(self): self.local = threading.local()
-    def start(self): self.local.events = []; self.local.phase = 'runtime'
+    def start(self):
+        self.local.events = []; self.local.resources = []; self.local.phase = 'runtime'
     def events(self): return list(self.local.events)
+    def resources(self): return list(self.local.resources)
+    def patch_resources(self, rag):
+        # Capture each HTTP response in its query thread, not shared last_usage.
+        create = rag.embedding_model.client.embeddings.create
+        def embedding(*args, **kwargs):
+            t = time.monotonic(); response = create(*args, **kwargs)
+            usage = getattr(response, 'usage', None)
+            tokens = getattr(usage, 'prompt_tokens', None)
+            if not isinstance(tokens, int): raise ValueError('embedding response usage missing')
+            self.local.resources.append({'component':'embedding','calls':1,'prompt_tokens':tokens,
+                'elapsed_seconds':time.monotonic()-t})
+            return response
+        rag.embedding_model.client.embeddings.create = embedding
+        post = rag.passage_reranker.client.post
+        def reranker(*args, **kwargs):
+            t = time.monotonic(); response = post(*args, **kwargs); response.raise_for_status()
+            payload = response.json(); usage = payload.get('usage') or {}
+            tokens = usage.get('prompt_tokens', usage.get('total_tokens'))
+            self.local.resources.append({'component':'reranker','calls':1,
+                'prompt_tokens':tokens if isinstance(tokens,int) else None,
+                'elapsed_seconds':time.monotonic()-t,
+                'usage_status':'reported' if isinstance(tokens,int) else 'API response has no token usage'})
+            return response
+        rag.passage_reranker.client.post = reranker
     def wrap(self, fn, component):
         def call(*args, **kwargs):
             t = time.monotonic()
@@ -101,9 +126,12 @@ class Calls:
 
 
 def totals(events):
+    uncached = [e for e in events if not e['cache_hit']]
     return {'calls': len(events), 'prompt_tokens': sum(e['prompt_tokens'] for e in events),
             'completion_tokens': sum(e['completion_tokens'] for e in events),
-            'cache_hits': sum(e['cache_hit'] for e in events)}
+            'cache_hits': sum(e['cache_hit'] for e in events),
+            'new_api_calls':len(uncached), 'new_api_prompt_tokens':sum(e['prompt_tokens'] for e in uncached),
+            'new_api_completion_tokens':sum(e['completion_tokens'] for e in uncached)}
 
 
 def dense_select(rag, question):
@@ -118,7 +146,7 @@ def dense_select(rag, question):
         'reranked_indices': list(map(int, keep)), 'selected_ids': list(map(hid, selected)),
         'embedding_calls': 1 if question not in rag.query_to_embedding['passage'] else 0,
         'reranker_calls': 1, 'embedding_tokens': None, 'reranker_tokens': None,
-        'token_unavailability': 'backend APIs do not expose actual token usage to these clients; not zero'}
+        'token_unavailability': 'actual HTTP response usage captured separately in resource_calls; missing values are not zero'}
 
 
 def bounded_map(fn, rows, workers):
@@ -205,6 +233,7 @@ def run(a):
         guard = BudgetedLLM(rag.qa_llm, 40 * len(selected)); guard.infer = meter.wrap(guard.infer, 'qa'); rag.qa_llm = guard
         rg = BudgetedLLM(rag.extraction_llm, 20 * len(selected)); rg.infer = meter.wrap(rg.infer, 'retrieval_llm')
         if rag.rerank_filter is not None: rag.rerank_filter.llm_infer_fn = rg.infer
+        meter.patch_resources(rag)
         adapter.verify_answer = capture_verify
         active = 0; peak = 0; lock = threading.Lock()
         def one(row):
@@ -255,7 +284,8 @@ def run(a):
                         'trace_event_kinds': kinds}
                 record = {'id': row['id'], 'question': row['question'], 'status': 'success', 'contract': contract,
                     'variants': variants, 'retrieval': retrieval, 'routed': routed, 'trace': trace,
-                    'coverage': coverage, 'model_calls': meter.events(), 'usage': totals(meter.events()),
+                    'coverage': coverage, 'model_calls': meter.events(), 'resource_calls': meter.resources(),
+                    'usage': totals(meter.events()),
                     'elapsed_seconds': time.monotonic()-start, 'snapshot_sha256': row['snapshot_sha256'],
                     'diagnostic_only': a.diagnostic_force_repair, 'gold_exposed_to_models': False,
                     'gold_used_for_runtime_decisions': False}

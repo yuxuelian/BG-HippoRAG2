@@ -14,7 +14,7 @@
 ## 预算与成本
 已有本地服务：Qwen3.5-9B-AWQ-4bit `127.0.0.1:9999/v1`，bge-m3 `:12001/v1`，bge-reranker-v2-m3 `:12002/v1`。预检/models并验证只读索引库存。
 
-Dense首题3次新QA、1次Dense embedding、1次rerank；Verifier默认首题Gate旁路预计0次新调用；强制诊断最多40次QA/20次检索LLM（全局硬预算），含格式恢复，HTTP重试0。缓存初始QA用量单列，不能宣称生产完整在线成本；Embedding/Reranker token客户端未暴露，记N/A，绝不伪记为0。已有其他实验占用内存，加载前available低于5GiB停止，不终止其他任务。
+Dense首题3次新QA、1次Dense embedding、1次rerank；Verifier默认首题Gate旁路预计0次新调用；强制诊断最多40次QA/20次检索LLM（全局硬预算），含格式恢复，HTTP重试0。缓存初始QA用量单列，不能宣称生产完整在线成本；Embedding与Reranker在HTTP响应边界按查询线程采集真实token；仅当响应确无usage时记N/A，绝不伪记为0。QA统计区分含缓存的逻辑调用/token与排除缓存命中的实际新增API调用/token。已有其他实验占用内存，加载前available低于5GiB停止，不终止其他任务。
 
 ## 运行（在jcr-dense-only工作树）
 ```bash
@@ -25,7 +25,7 @@ PYTHONPATH=src "$P" "$S/review_supplement.py" --arm egr-verifier-pair --stage sm
 PYTHONPATH=src "$P" "$S/review_supplement.py" --arm egr-verifier-pair --stage smoke-1 --run-id RUN-diagnostic --workers 10 --diagnostic-force-repair
 "$P" "$S/score_review_supplement.py" score --run experiment/experiment_results/dense-egr/review-supplement-20261022/RUN/ARM/smoke-1
 ```
-输出所有权：`experiment/experiment_results/dense-egr/review-supplement-20261022/`。指标文件`offline-metrics.json`仅在运行全部success/closed后生成。EM/F1、E-R/FCR、Initial/Final K、Recall@1/2/5/10、MRR/nDCG、调用/token/耗时、覆盖与N/A原因齐备。smoke-1不生成推断性CI。
+输出所有权：`experiment/experiment_results/dense-egr/review-supplement-20261022/`。指标文件`offline-metrics.json`仅在运行全部success/closed后生成。EM/F1、E-R/FCR、Initial/Final K、Recall@1/2/5/10、MRR/nDCG、逻辑与实际新增调用/token、资源响应token、耗时、覆盖与N/A原因齐备。smoke-1不生成推断性CI。
 
 `score_review_supplement.py compare-existing --baseline ITEMS --candidate ITEMS --name NAME --validity TEXT`可离线计算相同ID预测的EM/F1、胜平负、10000次seed42 bootstrap；输入目录前后hash核对，发现后台修改就失败。只支持本轮HotpotQA Gold，不允许把其他库误套HotpotQA。ID配对不等于等预算，必须显式填写比较边界。主表最强竞争基线按预先固定的均值选定，不能逐题挑选胜者。
 
