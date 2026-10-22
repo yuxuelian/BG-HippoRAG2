@@ -57,7 +57,13 @@ def run(ds):
         z['p95']=None;z['latency_scope']='N/A: original/replayed/incremental paths mixed'
         data[arm]=z;audits[arm]={'n':len(rr),'canonical_snapshot_matches':1000,'trace_plan_matches':True}
         scored=root/('scored-'+arm);atomic(scored/'p0-offline-summary.json',z)
+        atomic(scored/'summary.json',z)
         atomic(scored/'p0-per-item-scores.json',per)
+        # Canonical legacy score files must not silently retain superseded metrics.
+        from repair_p0_inplace import backup
+        legacy=scored/'items.jsonl';backup(legacy)
+        tmp=legacy.with_name(legacy.name+'.repair-tmp')
+        tmp.write_text(''.join(json.dumps(r,ensure_ascii=False)+'\n' for r in per));tmp.replace(legacy)
         m=read(root/'runs'/arm/'run-manifest.json');m.update(status='complete',completed=1000,qa_usage=z['qa_usage'],
             p0_repair={'version':VERSION,'canonical_input_sha256':sha(root/'p0-repair-input.json'),
                 'source_commit':journal.get('source_commit'),'reconciliation':audits[arm],
@@ -79,6 +85,9 @@ def run(ds):
           'repair_rate':pp['wins']/wrong if wrong else 0,'harm':pp['losses'],'verifier':[ch,fx,br]}
     data['paired']={'all':pp,'gate':gate,'final_recall':data['egr']['final_recall'],'final_fcr':data['egr']['final_fcr']}
     atomic(root/'frozen-scores.json',data['paired'])
+    manifest=read(root/'frozen-egr/manifest.json')
+    manifest.update(status='complete',completed=1000,p0_repair={'version':VERSION,'reuse':'same canonical EGR output, no extra calls','initial_answers':'same repaired Native5'})
+    atomic(root/'frozen-egr/manifest.json',manifest)
     for arm in ['native10','native-matched']:
         rr=rows(A/'native-controls-v2'/ds/'full'/arm/'items');records[arm]=rr
         for r in inp:
@@ -88,6 +97,16 @@ def run(ds):
         z,_=metrics(rr,gold);us=[usage(x) for _,x in rr.values()];z['qa_usage']={k:sum(v[k] for v in us) for k in ['completed','prompt_tokens','completion_tokens']};z['p95']=None;data[arm]=z
     data['dcs_vs_matched']=bootstrap(records['native-matched'],records['dense'],gold)
     data['full_vs_egr']=bootstrap(records['egr'],records['dense-egr'],gold)
+    controls_summary=read(A/'native-controls-v2/summary.json')
+    controls_summary[ds]={'native10':data['native10'],'native-matched':data['native-matched'],
+                          'dcs_vs_matched':data['dcs_vs_matched'],'p0_version':VERSION}
+    atomic(A/'native-controls-v2/summary.json',controls_summary)
+    if (A/'native-prefix-repair-v1'/ds).exists():
+        prefix_summary=read(A/'native-prefix-repair-v1/summary.json')
+        prefix_summary[ds]={'metrics':{'dcs':data['dense'],'native-matched':data['native-matched']},
+            'prefix_equal':1000,'k_equal':1000,'scope':'complete frozen Dense selection and cached Native20; repaired in place',
+            **data['dcs_vs_matched'],'p0_version':VERSION}
+        atomic(A/'native-prefix-repair-v1/summary.json',prefix_summary)
     tables=read(A/'tables.json');tables[ds]=data;atomic(A/'tables.json',tables)
     audit={'status':'complete','dataset':ds,'arms':audits,'all_item_ids':1000,'duplicate_or_missing':0,
            'native_vs_egr_frozen':1000,'no_retrieval_evidence_equal':1000,'dcs_vs_full_initial_equal':1000,
