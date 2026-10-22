@@ -124,6 +124,13 @@ def run(ds):
 
 
 def reseal():
+    # Repair nested inventories as well, so consumers cannot mistake stale seals for valid ones.
+    for subtree in ['native-controls-v2','native-prefix-repair-v1']:
+        subroot=A/subtree; inventory=[]
+        for p in sorted(subroot.rglob('*')):
+            if p.is_file() and p.name!='SEALED.json':
+                inventory.append({'path':str(p.relative_to(subroot)),'bytes':p.stat().st_size,'sha256':sha(p)})
+        atomic(subroot/'SEALED.json',{'schema':'p0-repaired-subseal-v1','rule':'original inventory in p0-original-backup', 'files':inventory})
     for ds in ['hotpotqa','two_wiki','musique']:
         assert read(A/ds/'p0-final-audit.json')['remaining_p0_runtime_mismatches']==0
     old=A/'SEALED.json'
