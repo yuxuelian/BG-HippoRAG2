@@ -27,5 +27,11 @@ def main():
  assert len(items)==a.count and len({x['id'] for x in items})==a.count
  def avg(k):return statistics.mean(x[k] for x in items)
  summary={'dataset':manifest['dataset'],'condition':manifest['arm'],'n':a.count,'em':avg('em'),'token_f1':avg('token_f1'),'initial_recall':avg('initial_recall'),'final_recall':avg('final_recall'),'initial_fcr':avg('initial_complete'),'final_fcr':avg('final_complete'),'routed_rate':avg('routed'),'runtime_qa_usage':manifest['qa_usage'],'runtime_retrieval_usage':manifest['retrieval_usage'],'gold_exposed_to_models':False}
- out=OUTPUT/'scored'/a.name/manifest['dataset']/manifest['arm'];out.mkdir(parents=True,exist_ok=True);assert not (out/'summary.json').exists();atomic(out/'summary.json',summary);(out/'items.jsonl').write_text(''.join(json.dumps(x,ensure_ascii=False)+'\n' for x in items));print(json.dumps(summary,ensure_ascii=False,indent=2))
+ out=OUTPUT/'scored'/a.name/manifest['dataset']/manifest['arm'];out.mkdir(parents=True,exist_ok=True)
+ item_text=''.join(json.dumps(x,ensure_ascii=False)+'\n' for x in items)
+ if (out/'summary.json').exists():
+  assert json.loads((out/'summary.json').read_text())==summary, 'existing score differs from recomputation'
+  assert (out/'items.jsonl').read_text()==item_text, 'existing scored items differ'
+  print('Verified existing scores:',out);return
+ atomic(out/'summary.json',summary);(out/'items.jsonl').write_text(item_text);print(json.dumps(summary,ensure_ascii=False,indent=2))
 if __name__=='__main__':main()
