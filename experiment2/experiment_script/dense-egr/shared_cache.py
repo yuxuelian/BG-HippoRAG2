@@ -86,7 +86,13 @@ class LazyPlans(dict):
                 self.local.events['decomposition_cache_hit'] = True
                 return old['plan']
         attempts = list(cache.glob('attempt-*.json'))
-        if len(attempts) >= 2:
+        limit = 2
+        approval = OUTPUT / 'shared-decomposition' / 'retry-approval.json'
+        if approval.exists():
+            authorized = json.loads(approval.read_text())
+            if authorized.get('approved') is True and self.store.path.stem == 'musique' and qid in authorized.get('ids',[]):
+                limit = 2 + int(authorized['additional_attempts_per_id'])
+        if len(attempts) >= limit:
             raise RuntimeError(f'Decomposition per-ID request budget exhausted: {qid}')
         with self.client_lock:
             if self.client is None:
@@ -99,7 +105,7 @@ class LazyPlans(dict):
                 self.client = OpenAI(base_url=self.model['api_base'],api_key=api_key,
                     max_retries=0,timeout=self.model.get('timeout',6000))
         last = None
-        for attempt in range(len(attempts),2):
+        for attempt in range(len(attempts),limit):
             path = cache / f'attempt-{attempt}.json'
             entry = {'id':qid,'question':question,'prompt_sha256':self.prompt_hash,
                      'model':self.model['chat_model'],'messages':messages,'status':'started'}
