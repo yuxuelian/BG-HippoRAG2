@@ -16,6 +16,7 @@ def main():
   start=s.rfind(r'\begin{table}',0,s.index(r'\label{'+label+'}'));end=s.index(r'\end{table}',start)
   chunk=s[start:end];pattern=r'^'+re.escape(name)+r' & .*? \\\\(?=\n)'
   new,n=re.subn(pattern,lambda m:name+' & '+cells+r' \\',chunk,flags=re.M)
+  if n==0 and name=='Native10': return  # Respect author removal, never reinsert rows.
   assert n==1,(label,name,n);s=s[:start]+new+s[end:]
  mainkeys=['em','token_f1','final_recall','final_fcr'];abkeys=mainkeys+['initial_k','final_k']
  for name,key in [('HippoRAG2','native5'),(r'\proposed{}','dense-egr')]:
@@ -30,7 +31,7 @@ def main():
  for name,key in [('Native10','native10'),('Native-Matched','native-matched'),('Native5','native5'),('EGR','egr'),(r'\proposed{}','dense-egr')]:
   cells=[]
   for d in DS:
-   u=data[d][key]['qa_usage'];cells.append(f"{u['completed']} & {u['prompt_tokens']/1000:.1f}k & {u['completion_tokens']/1000:.1f}k & --")
+   u=data[d][key]['qa_usage'];cells.append(f"{u['completed']} & {u['prompt_tokens']/1000:.1f}k & {u['completion_tokens']/1000:.1f}k")
   replace_row('tab:cost',name,' & '.join(cells))
  P.write_text(s)
  print(P)
