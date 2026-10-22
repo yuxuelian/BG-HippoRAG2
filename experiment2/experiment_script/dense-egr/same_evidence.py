@@ -81,7 +81,7 @@ def execute(args):
  if stage=='full':
   approval=read(args.approval)
   if approval.get('protocol')!='fresh-direct-full-v1' or approval.get('approved') is not True or approval.get('runtime_sha256')!=digest(args.runtime) or approval.get('count')!=len(rows):raise ValueError('full authorization mismatch')
- elif len(rows)!=100:raise ValueError('smoke snapshot must contain 100 items')
+ elif stage=='smoke-100' and len(rows)!=100:raise ValueError('smoke100 snapshot must contain100 items')
  selected=rows[:1] if stage=='smoke-1' else rows
  out=Path(args.output);out.resolve().relative_to(OUTPUT.resolve())
  previous=read(out/'manifest.json') if args.resume else None
@@ -128,7 +128,7 @@ def execute(args):
     result,_,meta=run_chain(rag,sol,e['contexts'])
     answer=result.answer;final_ids=[__import__('hipporag.utils.misc_utils',fromlist=['compute_mdhash_id']).compute_mdhash_id(t,prefix='chunk-') for t in result.docs]
    else:answer=x['answer'];final_ids=e['context_ids'];meta={}
-   record={'id':e['id'],'question':e['question'],'answer':answer,'baseline_answer':x['answer'],'initial_context_ids':e['context_ids'],'context_ids':final_ids,'gate':decision.to_dict(),'routed':decision.route_to_repair,'egr':meta,'baseline_item_sha256':digest(p),'repair_elapsed_seconds':time.monotonic()-start}
+   record={'status':'success','id':e['id'],'question':e['question'],'answer':answer,'baseline_answer':x['answer'],'initial_context_ids':e['context_ids'],'context_ids':final_ids,'gate':decision.to_dict(),'routed':decision.route_to_repair,'egr':meta,'baseline_item_sha256':digest(p),'repair_elapsed_seconds':time.monotonic()-start}
    atomic(item_path(out,e['id']),record)
  try:
   from concurrent.futures import ThreadPoolExecutor
