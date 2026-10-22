@@ -47,6 +47,14 @@ def run(ds):
         rr=rows(root/'runs'/arm/'items');records[arm]=rr;assert set(rr)==set(gold)
         for r in inp:
             s=read(root/'p0-snapshots'/(hashlib.sha256(r['id'].encode()).hexdigest()+'.json'))
+            path,item=rr[r['id']]
+            if arm in ['native5','dense'] and not item.get('raw'):
+                source=Path(s['dense' if arm=='dense' else 'native']['source'])
+                if source.is_file():
+                    original=A/'p0-original-backup'/source.relative_to(A)
+                    saved=read(original if original.exists() else source)
+                    item['raw']=saved.get('raw','')
+                    atomic(path,item)
             dense=arm in ['dense','dense-egr'];docs=s['dense_docs'] if dense else s['native20'][:5]
             assert compatible(rr[r['id']][1],list(map(hid,docs)),r['plans'],s['dense' if dense else 'native']['answer'],arm),(ds,arm,r['id'])
             if arm=='egr-no-retrieval':assert rr[r['id']][1]['initial_context_ids']==rr[r['id']][1]['context_ids']
@@ -116,6 +124,8 @@ def run(ds):
 
 
 def reseal():
+    for ds in ['hotpotqa','two_wiki','musique']:
+        assert read(A/ds/'p0-final-audit.json')['remaining_p0_runtime_mismatches']==0
     old=A/'SEALED.json'
     # Original seal is retained as the backup pre-repair inventory.
     files=[]
