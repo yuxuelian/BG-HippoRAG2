@@ -10,7 +10,12 @@ def paired(xs):
  return {'delta':float(x.mean()),'ci95':np.quantile(draws,[.025,.975]).tolist(),'wins':int((x>0).sum()),'ties':int((x==0).sum()),'losses':int((x<0).sum()),'bootstrap':10000,'seed':42}
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--stage',choices=['smoke-100','full'],required=True);a=p.parse_args();root=OWNER/a.stage;m=read(root/'run-manifest.json');assert m['status']=='complete'
+ global OWNER,SEALED
+ p=argparse.ArgumentParser();p.add_argument('--dataset',choices=['hotpotqa','two_wiki','musique'],default='hotpotqa');p.add_argument('--stage',choices=['smoke-100','full'],required=True);a=p.parse_args()
+ if a.dataset!='hotpotqa':
+  from repair_p0_inplace import A
+  OWNER=OWNER/a.dataset;SEALED=A/a.dataset
+ root=OWNER/a.stage;m=read(root/'run-manifest.json');assert m['status']=='complete'
  inp=read(SEALED/'p0-repair-input.json')['rows'][:100 if a.stage=='smoke-100' else 1000]
  gold={g['id']:g for g in map(json.loads,(SEALED/'gold-evaluation-only.jsonl').read_text().splitlines())};scores=[];resources=collections.Counter()
  for r in inp:
@@ -29,7 +34,7 @@ def main():
    if not c.get('cache_hit'):resources['new_qa_calls']+=1;resources['new_prompt_tokens']+=c['prompt_tokens'];resources['new_completion_tokens']+=c['completion_tokens']
   for c in ([] if x.get('reused_first_item') else x.get('resource_calls',[])):resources[c['component']+'_calls']+=c.get('calls',1)
   scores.append({'id':r['id'],'variants':variants,'source_sha256':sha(item(root,r['id']))})
- names=['dense-rerank5','dcs','native-matched'];result={'stage':a.stage,'n':len(scores),'requested':len(inp),'completed':len(scores),'failed':0,'duplicate':0,'gold_scope':'offline after generation','summary':{},'resources':dict(resources),'manifest_sha256':sha(root/'run-manifest.json')}
+ names=['dense-rerank5','dcs','native-matched'];result={'dataset':a.dataset,'stage':a.stage,'n':len(scores),'requested':len(inp),'completed':len(scores),'failed':0,'duplicate':0,'gold_scope':'offline after generation','summary':{},'resources':dict(resources),'manifest_sha256':sha(root/'run-manifest.json')}
  for name in names:
   result['summary'][name]={k:sum(x['variants'][name][k] for x in scores)/len(scores) for k in scores[0]['variants'][name]}
  ordered=sorted(scores,key=lambda r:r['id']);result['paired']={}
