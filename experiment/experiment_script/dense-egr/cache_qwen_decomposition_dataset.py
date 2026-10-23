@@ -54,8 +54,12 @@ def enrich(rows, plans, manifest, stage):
                 assert previous['decomposed_questions']==cache['decomposed_questions']
                 if previous['decomposition_metadata']['experiment_contract']!=cache['decomposition_metadata']['experiment_contract']:
                     migration=p.get('migrated_from',{})
-                    assert migration.get('sha256')==previous['decomposition_metadata']['source_plan_sha256']
                     assert 'qwen-decomposer-control-20261023-v2' in migration.get('path','')
+                    old_path=Path(previous['decomposition_metadata']['source_plan'])
+                    assert sha_bytes(old_path.read_bytes())==previous['decomposition_metadata']['source_plan_sha256']
+                    old_plan=read(old_path)
+                    for key in ['id','question','decomposed_questions','raw','usage']:
+                        assert old_plan[key]==p[key], ('incompatible migrated plan',key)
                 else:
                     assert previous['decomposition_metadata']['source_plan_sha256']==cache['decomposition_metadata']['source_plan_sha256']
             new[FIELD]=cache
