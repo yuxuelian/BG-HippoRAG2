@@ -62,7 +62,16 @@ def main():
    nonlocal active,peak
    with lock:active+=1;peak=max(peak,active)
    try:
-    start=time.monotonic();meter.start();dense,retrieval=dense_select(rag,r['question']);merged=list(dict.fromkeys(r['native20'][:5]+dense));matched=r['native20'][:len(merged)]
+    start=time.monotonic();meter.start()
+    frozen=read(SEALED/'p0-snapshots'/(hashlib.sha256(r['id'].encode()).hexdigest()+'.json'))
+    if frozen.get('complete_dense_top5_ids'):
+     selection=read(Path(frozen['dense_source']))
+     assert selection['selected_ids']==frozen['complete_dense_top5_ids'] and len(set(selection['selected_ids']))==5
+     dense=[rag.chunk_embedding_store.get_row(i)['content'] for i in selection['selected_ids']]
+     retrieval=copy.deepcopy(selection['retrieval']);retrieval['frozen_selection_reuse']={'path':frozen['dense_source'],'sha256':sha(Path(frozen['dense_source']))}
+     assert list(dict.fromkeys(r['native20'][:5]+dense))==frozen['dense_docs']
+    else:dense,retrieval=dense_select(rag,r['question'])
+    merged=list(dict.fromkeys(r['native20'][:5]+dense));matched=r['native20'][:len(merged)]
     variants={}
     for name,docs in [('dense-rerank5',dense),('dcs',merged),('native-matched',matched)]:
      ids=list(map(hid,docs));candidates=[]
