@@ -5,6 +5,8 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 cd "$ROOT"
 export PYTHONPATH="$ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
 PY="${PYTHON:-/home/kaibo/miniconda3/envs/hippo-rag/bin/python}"
+# pyarrow loads libstdc++ before sqlite/ICU; use this environment's ABI.
+export LD_LIBRARY_PATH="$(dirname "$(dirname "$PY")")/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 O="$ROOT/experiment2/experiment_results/dense-egr"
 R=seed42-replication-v1
 for ds in hotpotqa two_wiki musique; do
