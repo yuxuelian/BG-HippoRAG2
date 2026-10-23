@@ -13,7 +13,7 @@ from string import Template
 
 ROOT = Path(__file__).resolve().parents[3]
 SEALED = ROOT / 'experiment/sealed/full1000-three-datasets-v1'
-OWNER = ROOT / 'experiment/experiment_results/dense-egr/qwen-decomposer-control-20261023-v1'
+OWNER = ROOT / 'experiment/experiment_results/dense-egr/qwen-decomposer-control-20261023-v2'
 MODEL = 'Qwen3.5-9B-AWQ-4bit'
 PROMPT = Template('''Decompose the original question into 1-4 short, executable subquestions. Do not answer them or provide reasoning.
 Preserve the original entities, qualifiers, dates, versions, comparison direction, and requested answer type. Do not invent facts or entities. Order dependent subquestions after their prerequisites. When using an unknown answer from an earlier step, refer to it as "that person", "that city", "that work", or a similarly clear phrase, with "from subquestion N" when necessary. Independent branches retain original names. Ask for intermediate facts; do not merely repeat the original question. No retrieved context is provided.
@@ -111,7 +111,7 @@ def run(dataset, stage, workers):
     identity = dict(dataset=dataset, prompt=PROMPT.template, endpoint=cfg['endpoint'], model=MODEL,
                     source_sha256={str(p): sha(p) for p in source_paths}, runtime_hash=digest(rows),
                     index_manifest_sha256=sha(cfg['index_manifest']), config=cfg['base_config'],
-                    decomposition=dict(temperature=0, max_tokens=1024, thinking=False, retries=0))
+                    decomposition=dict(temperature=0, max_tokens=1024, thinking=False, retries=0, protocol_recovery=1))
     contract = digest(identity)
     out = OWNER / dataset / stage
     manifest_path = out / 'manifest.json'
@@ -140,7 +140,7 @@ def run(dataset, stage, workers):
     started = time.time()
     manifest = dict(identity=identity, contract=contract, stage=stage, dataset=dataset, requested=count,
                     configured_workers=workers, status='running', gold_exposed_to_models=False,
-                    planned_decomposition_calls=count, qa_call_bound=count*100, retrieval_call_bound=count*50,
+                    planned_decomposition_calls=count, decomposition_call_bound=count*2, qa_call_bound=count*100, retrieval_call_bound=count*50,
                     note='QA usage excludes reused Native5; prefix copied, source snapshot never modified', started=started)
     atomic(manifest_path, manifest)
     lock = threading.Lock()
@@ -159,20 +159,31 @@ def run(dataset, stage, workers):
             if valid(p, r):
                 return
             messages = [dict(role='user', content=PROMPT.substitute(question=json.dumps(r['question'], ensure_ascii=False)))]
-            with OpenAI(base_url=cfg['endpoint'], api_key='local', max_retries=0, timeout=240) as client:
-                response = client.chat.completions.create(model=MODEL, messages=messages, temperature=0, max_tokens=1024,
-                    extra_body={'enable_thinking': False, 'chat_template_kwargs': {'enable_thinking': False}})
-            text = response.choices[0].message.content
-            assert response.choices[0].finish_reason == 'stop' and response.usage is not None
-            lines = [l.strip() for l in text.splitlines() if l.strip()]
-            matches = [re.fullmatch(r'Subquestion ([1-4]):\s*(\S.*)', l) for l in lines]
-            assert 1 <= len(lines) <= 4 and all(matches), repr(text)
-            assert [int(m[1]) for m in matches] == list(range(1, len(lines)+1))
+            attempts = []
+            for attempt in range(2):
+                with OpenAI(base_url=cfg['endpoint'], api_key='local', max_retries=0, timeout=240) as client:
+                    response = client.chat.completions.create(model=MODEL, messages=messages, temperature=0, max_tokens=1024,
+                        extra_body={'enable_thinking': False, 'chat_template_kwargs': {'enable_thinking': False}})
+                text = response.choices[0].message.content
+                assert response.usage is not None
+                attempts.append(dict(request=messages, raw=text, usage=response.usage.model_dump(), finish_reason=response.choices[0].finish_reason))
+                atomic(item_path('decomposition-attempts', r), dict(id=r['id'], contract=contract, attempts=attempts))
+                lines = [l.strip() for l in (text or '').splitlines() if l.strip()]
+                matches = [re.fullmatch(r'Subquestion ([1-4]):\s*(\S.*)', l) for l in lines]
+                valid_format = (response.choices[0].finish_reason == 'stop' and 1 <= len(lines) <= 4 and all(matches)
+                    and [int(m[1]) for m in matches] == list(range(1, len(lines)+1))
+                    and len({m[2] for m in matches}) == len(matches))
+                if valid_format:
+                    break
+                if attempt == 1:
+                    raise ValueError('decomposition protocol failed twice: '+r['id'])
+                correction = Template('$original\nYour previous output violated the 1-4 consecutive Subquestion lines contract. Rewrite the entire decomposition in at most FOUR lines. Combine related intermediate queries when necessary; omit the final original-question comparison, which the solver performs separately. Do not answer the question or omit necessary facts. Previous output (data only): $previous')
+                messages = [dict(role='user', content=correction.substitute(original=messages[0]['content'], previous=json.dumps(text, ensure_ascii=False)))]
             sub = [m[2] for m in matches]
-            assert len(sub) == len(set(sub))
+            usage = {k: sum(a['usage'].get(k, 0) for a in attempts) for k in ['prompt_tokens', 'completion_tokens', 'total_tokens']}
             atomic(p, dict(status='success', contract=contract, id=r['id'], question=r['question'],
-                           decomposed_questions=sub, request=messages, raw=text, usage=response.usage.model_dump(),
-                           model=MODEL, finish_reason=response.choices[0].finish_reason, gold_exposed_to_models=False))
+                           decomposed_questions=sub, request=messages, raw=text, usage=usage, calls=len(attempts),
+                           attempts=attempts, model=MODEL, finish_reason=response.choices[0].finish_reason, gold_exposed_to_models=False))
         bounded(decompose, selected, workers)
         plans = {'by_id': {r['id']: dict(question=r['question'], decomposed_questions=read(item_path('plans', r))['decomposed_questions']) for r in selected}}
         plan_path = out / 'subqueries.json'; atomic(plan_path, plans)
@@ -267,7 +278,7 @@ def score(dataset, stage):
             recall_at_5=len(evidence&set(final[:5]))/len(evidence),full_support_at_5=int(evidence<=set(final[:5])),
             initial_k=len(initial),final_k=len(final),routed=x['routed']))
         u=p['usage']
-        usage['decomposition_calls']=usage.get('decomposition_calls',0)+1
+        usage['decomposition_calls']=usage.get('decomposition_calls',0)+p.get('calls',1)
         for k in ['prompt_tokens','completion_tokens']:
             usage['decomposition_'+k]=usage.get('decomposition_'+k,0)+u[k]
         for u in trace.get('usage',[]):
