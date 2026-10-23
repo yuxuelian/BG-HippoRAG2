@@ -94,7 +94,9 @@ def main():
  # Line-based pass also catches prose immediately adjacent to table environments.
  lines=s.splitlines()
  for i,line in enumerate(lines):
-  if line.startswith(r'表\ref{tab:egr-analysis}直接复用'):
+  if line.startswith(r'表\ref{tab:main}报告'):
+   lines[i]=r'表\ref{tab:main}报告三个数据集各1000题的结果。'+r'\proposed{}的EM分别为'+percent('dense-egr')+'，相对Native5提高'+gains('dense-egr','native5')+'个百分点。CatRAG和PropRAG为保留的历史参考行，不是本次样本新测结果。'
+  elif line.startswith(r'表\ref{tab:egr-analysis}直接复用'):
    lines[i]=r'表\ref{tab:egr-analysis}复用同一Native5答案与初始Top-5，各1000题均逐ID核验；该配对是独立修复运行，不与主模块表EGR混同。桥接仍可扩展最终证据。无最终校验对照从同一配对轨迹提取校验前候选，未产生改答事件时保留同次答案。'
   elif line.startswith('HotpotQA配对EM由'):
    lines[i]=ci_line('冻结起点配对','frozen')
