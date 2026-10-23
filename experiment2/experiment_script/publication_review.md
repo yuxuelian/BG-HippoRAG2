@@ -24,6 +24,9 @@ P1 corrected: no-verifier is same-trace counterfactual from recorded before/afte
 - [complete] all run counts/unique IDs and source/order fingerprints
 - [complete] Native20 cache and native prefixes, matched context counts
 - [complete] paper exact external reference rows and all online table numbers
-- [pending] independent final archive inventory read-only SHA audit
-- [pending] final multi-pass XeLaTeX/BibTeX and log checks
-- [pending] publication snapshot and provenance seal
+- [complete] independent final archive inventory read-only SHA audit:45306 files,1332006244 bytes, all hashes/sizes/readonly verified.
+- [complete] final multi-pass XeLaTeX/BibTeX and log checks:PDF generated, no undefined references/citations, duplicate labels or overfull warnings; font substitution warnings retained.
+- [complete] publication snapshot and provenance seal at experiment2/sealed/full1000-three-datasets-v1-publication. Its review copy predates this final checklist update; authoritative final evidence is archive-verification.json and completed compilation logs.
+- [complete] all index-build-cost table rows independently matched to build reports; CatRAG/PropRAG exactly match first saved manuscript snapshot.
+
+Final user paper: /home/kaibo/DCF-RAG/manuscript-zh-experiment2.tex. Compiled PDF: /home/kaibo/DCF-RAG/review/experiment2-seed42/build/manuscript-zh-experiment2.pdf. No unresolved incomplete experimental conditions or skipped questions.
