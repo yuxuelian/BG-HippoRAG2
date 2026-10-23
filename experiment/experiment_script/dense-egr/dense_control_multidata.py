@@ -66,8 +66,10 @@ def main():
     variants={}
     for name,docs in [('dense-rerank5',dense),('dcs',merged),('native-matched',matched)]:
      ids=list(map(hid,docs));candidates=[]
-     for source,rr in existing.items():
-      path,x=rr[r['id']]
+     preferred=[name]+[source for source in existing if source!=name]
+     for source in preferred:
+      if source not in existing:continue
+      path,x=existing[source][r['id']]
       if x['context_ids']==ids:candidates.append((path,x))
      if candidates:
       path,x=candidates[0];meta=x['metadata'];u=meta.get('native_metadata',meta)
