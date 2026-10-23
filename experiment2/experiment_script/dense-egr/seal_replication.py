@@ -17,9 +17,13 @@ def copytree(src,dst):
 
 def main():
  audit=json.loads((OUTPUT/RUN/'final-audit.json').read_text())
- assert 'dense-source-control' in audit['datasets']['hotpotqa']['conditions'],'paper Dense control incomplete'
+ assert all('dense-source-control' in audit['datasets'][d]['conditions'] for d in DS),'paper Dense control incomplete'
  target=ROOT/'experiment2/sealed/full1000-three-datasets-v1'
- assert not target.exists(),'never overwrite archive'
+ if target.exists():
+  # Preserve prior incomplete audit archive without modifying any sealed bytes.
+  prior=target.with_name(target.name+'-superseded-before-final-audit')
+  assert not prior.exists(),'prior archive already exists'
+  target.rename(prior)
  stage=target.with_name(target.name+'.staging');assert not stage.exists(),'inspect existing staging before reuse'
  stage.mkdir(parents=True)
  relocations=[]
@@ -35,7 +39,8 @@ def main():
   shutil.copy2(OUTPUT.parent/'index-build-cost/index-build/build-cost-v1'/ds/'build_cost.json',dest/'build_cost.json')
   shutil.copy2(SHARED/'02_indexs'/ds/'SEALED.json',dest/'index-seal-reference.json')
   relocations.append({'dataset':ds,'runtime_source':str((OUTPUT/RUN/ds).resolve()),'archive':str((target/ds/'runs').resolve())})
- copytree(OUTPUT/RUN/'dense-source-control',stage/'hotpotqa/dense-source-control')
+ for ds in DS:
+  copytree(OUTPUT/RUN/('dense-source-control' if ds=='hotpotqa' else 'dense-source-control-'+ds),stage/ds/'dense-source-control')
  shutil.copy2(OUTPUT/RUN/'final-audit.json',stage/'final-audit.json');shutil.copy2(OUTPUT/RUN/'tables.json',stage/'tables.json')
  copytree(OUTPUT/'site-manifests',stage/'site-manifests')
  script=Path(__file__).parent

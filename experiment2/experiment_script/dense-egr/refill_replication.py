@@ -39,8 +39,7 @@ def main():
  for name,k in [('Native-Matched','native-matched'),('Native5','native5'),('EGR','egr'),(r'\proposed{}','dense-egr')]:
   cost[name]=[v for d in DS for v in [str(D[d][k]['qa_usage']['completed']),f"{D[d][k]['qa_usage']['prompt_tokens']/1000:.1f}k",f"{D[d][k]['qa_usage']['completion_tokens']/1000:.1f}k"]]
  replace_table('tab:cost',cost)
- sup=D['hotpotqa']['dense-source-control']
- replace_table('tab:dense-only-control',{n:metrics(sup[k])+[f"{sup[k]['initial_k']:.2f}"] for n,k in [('Dense-Rerank5','dense-rerank5'),('Native-Matched','native-matched'),('DCS','dense')]})
+ replace_table('tab:dense-only-control',{n:[cell for d in DS for cell in metrics(D[d]['dense-source-control'][k])+[f"{D[d]['dense-source-control'][k]['initial_k']:.2f}"]] for n,k in [('Dense-Rerank5','dense-rerank5'),('Native-Matched','native-matched'),('DCS','dense')]})
  builds=[audit['datasets'][d]['build'] for d in DS]
  cells={};total=[0]*7
  for name,z in zip(('HotpotQA','2Wiki','MuSiQue'),builds):
@@ -56,7 +55,12 @@ def main():
  # Replace numeric result prose, preserving all sections/table positions.
  paragraphs=s.split('\n\n');out=[]
  for text in paragraphs:
-  if '\\begin{table}' in text or '\\begin{tabular}' in text:out.append(text);continue
+  if '\\begin{table}' in text or '\\begin{tabular}' in text:
+   # Separate adjacent prose before matching; table bodies are never prose.
+   lead,sep,tail=text.partition('\\begin{table}')
+   if sep and lead.strip():
+    out.append(lead.rstrip());out.append(sep+tail);continue
+   out.append(text);continue
   if text.startswith(r'\proposed{}的EM分别为'):
    text=r'\proposed{}的EM分别为'+percent('dense-egr')+'，相对Native5分别提高'+gains('dense-egr','native5')+'个百分点。其FCR分别为'+'、'.join(f'{100*D[d]["dense-egr"]["final_fcr"]:.1f}\\%' for d in DS)+'。结果仅对应本次seed=42抽样及声明的模型、语料配置。'
   elif text.startswith(r'\proposed{}相对HippoRAG2的EM差值'):text=ci_line(r'\proposed{}相对HippoRAG2','full_vs_native')
@@ -87,6 +91,25 @@ def main():
    text='在seed=42三个数据集各1000题的设置下，完整方法EM分别为'+percent('dense-egr')+'，相对Native5提高'+gains('dense-egr','native5')+'个百分点。候选来源及独立配对结果适用于所报告的闭合语料、模型与预算，不构成数据集无关性的证明。'
   out.append(text)
  s='\n\n'.join(out)
+ # Line-based pass also catches prose immediately adjacent to table environments.
+ lines=s.splitlines()
+ for i,line in enumerate(lines):
+  if line.startswith(r'表\ref{tab:egr-analysis}直接复用'):
+   lines[i]=r'表\ref{tab:egr-analysis}复用同一Native5答案与初始Top-5，各1000题均逐ID核验；该配对是独立修复运行，不与主模块表EGR混同。桥接仍可扩展最终证据。无最终校验对照从同一配对轨迹提取校验前候选，未产生改答事件时保留同次答案。'
+  elif line.startswith('HotpotQA配对EM由'):
+   lines[i]=ci_line('冻结起点配对','frozen')
+  elif line.startswith('2Wiki的83胜') or line.startswith('MuSiQue配对EM由'):lines[i]=''
+  elif line.startswith('HotpotQA的控制与敏感性条件共享'):
+   lines[i]='各控制与敏感性条件共享缓存Native Top-5和问题分解，但初始QA独立执行，不能宣称相同初始答案。默认参数预先固定，不根据敏感性结果择优回填。数值见表'+r'\ref{tab:control-sensitivity}。'
+  elif line.startswith(r'HotpotQA中，\proposed{}与EGR共享'):
+   lines[i]='各条件调用与词元成本见表'+r'\ref{tab:cost}。'+'QA用量取自对应运行清单，不含分解、建库及检索事实过滤开销；不能由调用减少推出整体成本下降。'
+  elif line.startswith('HotpotQA中，DCS相对Dense-Rerank5') or line.startswith('2Wiki中，DCS相对Dense-Rerank5') or line.startswith('MuSiQue中，DCS相对Dense-Rerank5'):
+   ds={'HotpotQA':'hotpotqa','2Wiki':'two_wiki','MuSiQue':'musique'}[line.split('中，')[0]]
+   z=stats[ds]['dense_control_vs_dense5'];zz=stats[ds]['dense_control_vs_matched']
+   lines[i]=f"{line.split('中，')[0]}共享来源控制中，DCS相对Dense-Rerank5的EM差值为{100*z['delta']:.1f}个百分点，95\\%区间[{100*z['ci95'][0]:.1f},{100*z['ci95'][1]:.1f}]，胜/平/负为{z['wins']}/{z['ties']}/{z['losses']}；相对Native-Matched差值为{100*zz['delta']:.1f}个百分点，95\\%区间[{100*zz['ci95'][0]:.1f},{100*zz['ci95'][1]:.1f}]。"
+  elif line.startswith(r'表\ref{tab:dense-only-control}在三个数据集'):
+   lines[i]=r'表\ref{tab:dense-only-control}在三个数据集各1000题上共享同次Dense Top-30召回与重排Top-5，分别形成Dense-Rerank5、DCS及等段落数Native-Matched，不启用EGR。三个分支独立调用相同QA服务，补充结果不覆盖主模块表。'
+ s='\n'.join(lines)+'\n'
  # Replace runtime protocol and data/provenance paragraphs explicitly.
  start=s.index('为减少重复调用模型');end=s.index(r'\section{实验}',start)
  s=s[:start]+'''本次实验使用seed=42的固定题目顺序。首次需要初始检索时执行Native检索并按问题ID缓存完整有序Top-20；后续条件校验索引与检索身份后读取所需前缀，Native5使用前5段，Native10使用前10段，Native-Matched使用与同题DCS初始段落数一致的前缀。缓存回写仅更新缓存字段，不改变原问题、答案或上下文。

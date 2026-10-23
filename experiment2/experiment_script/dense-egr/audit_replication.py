@@ -92,8 +92,8 @@ def main():
   pairs['same_initial_dcs_full']=sum(raw['dense'][i]['initial_context_ids']==raw['dense-egr'][i]['initial_context_ids'] for i in order)
   pairs['matched_count_mismatches']=sum(len(raw['native-matched'][i]['initial_context_ids'])!=len(raw['dense'][i]['initial_context_ids']) for i in order)
   assert pairs['matched_count_mismatches']==0
-  supplement=OUTPUT/RUN/'dense-source-control/full'
-  if ds=='hotpotqa' and (supplement/'manifest.json').exists() and read(supplement/'manifest.json')['status']=='complete':
+  supplement=OUTPUT/RUN/('dense-source-control' if ds=='hotpotqa' else 'dense-source-control-'+ds)/'full'
+  if (supplement/'manifest.json').exists() and read(supplement/'manifest.json')['status']=='complete':
    rr=items(supplement);conditions['dense-source-control']={}
    for variant in ('dense-rerank5','dense','native-matched'):
     branch={i:{**rr[i],**rr[i]['variants'][variant]} for i in order}
