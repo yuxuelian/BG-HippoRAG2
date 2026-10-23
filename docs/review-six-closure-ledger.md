@@ -10,3 +10,6 @@ Goal: 5c34f169-2fd4-4e43-8e39-e47dc89efa03. Source baseline8915822; preserve all
 - Separate post-audit confirmation received for suffix900, <=2700newQA; approved audit hash6afdb7f08fd356b95dd1095093f8cfd71ac985df789fe0004c1ddf0df0332374. Full copies100 successes by bytes/hash and distinct inode; no prefix rerun; one index/10 bounded workers/HotpotQA only.
 - Candidate source b765516; cost correction8a35775; publication audit c46c2a0. Production src unchanged. Full results pending; do not promote prior100 accuracy to formal result.
 - Output root: experiment/experiment_results/dense-egr/review-closure-20261022/ (ignored artifacts, not committed).
+- Dataset expansion: operator confirmed all three; both first100 passed and operator explicitly allowed suffix1800/<=5400newQA. Single-index sequential full results complete in all3 datasets, each1000/1000; copied100 hashes/inodes verified, no prefix reruns.
+- Final Dense EM: Dense5 55.2/44.0/23.5; DCS59.6/57.5/30.4; Matched56.1/55.7/29.3. DCS-Dense5 CIs positive in3, but DCS-Matched CIs cross0 in2. Independent grouped control table avoids silently replacing original main results.
+- Actual new Dense QA999+1004+1003=3006 (including gate prefixes, excluding reused historical first item). Remaining publication and six-item audit tracked in review/六项审稿问题最终闭环报告-2026年10月23日.md and six-item-final-audit.json.

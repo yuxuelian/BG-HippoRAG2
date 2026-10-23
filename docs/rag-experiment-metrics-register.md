@@ -13,3 +13,15 @@
 | 2026-10-22T19:33:16+08:00 | 同首题强制接管诊断 | 5274306 | smoke-1 | 1/1 | /home/kaibo/DCF-RAG/jcr-dense-only/experiment/experiment_results/dense-egr/review-supplement-20261022/C-review-5274306-diagnostic/egr-verifier-pair/smoke-1/offline-metrics.json | chain/verifier通过；2次新QA，输入3885/输出217token；桥接未触发 |
 
 时间列为指标文件完成时间（本地时区）。每项运行目录为其指标摘要父目录。后续修复版本完成后单独登记，不把旧产物重标为新版本。
+
+## 六项闭环正式结果登记
+
+| 2026-10-23T09:04:19+08:00 | Dense正式共享候选-hotpotqa | b765516/9aa5eb8 | smoke-100 | 100/100 | /home/kaibo/DCF-RAG/jcr-dense-only/experiment/experiment_results/dense-egr/review-closure-20261022/dense-control/smoke-100/offline-metrics.json | 完整/零缺失重复；前缀复制核验，Gold离线 |
+| 2026-10-23T09:35:35+08:00 | Dense正式共享候选-hotpotqa | b765516/9aa5eb8 | full | 1000/1000 | /home/kaibo/DCF-RAG/jcr-dense-only/experiment/experiment_results/dense-egr/review-closure-20261022/dense-control/full/offline-metrics.json | 完整/零缺失重复；前缀复制核验，Gold离线 |
+| 2026-10-23T08:59:19+08:00 | Verifier同链前缀-hotpotqa | 9822b29 | full | 1000/1000 | /home/kaibo/DCF-RAG/jcr-dense-only/experiment/experiment_results/dense-egr/review-closure-20261022/verifier-prefix-full/hotpotqa/summary.json | 完整离线配对，新增模型0 |
+| 2026-10-23T09:44:22+08:00 | Dense正式共享候选-two_wiki | b765516/9aa5eb8 | smoke-100 | 100/100 | /home/kaibo/DCF-RAG/jcr-dense-only/experiment/experiment_results/dense-egr/review-closure-20261022/dense-control/two_wiki/smoke-100/offline-metrics.json | 完整/零缺失重复；前缀复制核验，Gold离线 |
+| 2026-10-23T15:42:23+08:00 | Dense正式共享候选-two_wiki | b765516/9aa5eb8 | full | 1000/1000 | /home/kaibo/DCF-RAG/jcr-dense-only/experiment/experiment_results/dense-egr/review-closure-20261022/dense-control/two_wiki/full/offline-metrics.json | 完整/零缺失重复；前缀复制核验，Gold离线 |
+| 2026-10-23T08:59:19+08:00 | Verifier同链前缀-two_wiki | 9822b29 | full | 1000/1000 | /home/kaibo/DCF-RAG/jcr-dense-only/experiment/experiment_results/dense-egr/review-closure-20261022/verifier-prefix-full/two_wiki/summary.json | 完整离线配对，新增模型0 |
+| 2026-10-23T09:53:29+08:00 | Dense正式共享候选-musique | b765516/9aa5eb8 | smoke-100 | 100/100 | /home/kaibo/DCF-RAG/jcr-dense-only/experiment/experiment_results/dense-egr/review-closure-20261022/dense-control/musique/smoke-100/offline-metrics.json | 完整/零缺失重复；前缀复制核验，Gold离线 |
+| 2026-10-23T16:34:05+08:00 | Dense正式共享候选-musique | b765516/9aa5eb8 | full | 1000/1000 | /home/kaibo/DCF-RAG/jcr-dense-only/experiment/experiment_results/dense-egr/review-closure-20261022/dense-control/musique/full/offline-metrics.json | 完整/零缺失重复；前缀复制核验，Gold离线 |
+| 2026-10-23T08:59:20+08:00 | Verifier同链前缀-musique | 9822b29 | full | 1000/1000 | /home/kaibo/DCF-RAG/jcr-dense-only/experiment/experiment_results/dense-egr/review-closure-20261022/verifier-prefix-full/musique/summary.json | 完整离线配对，新增模型0 |
