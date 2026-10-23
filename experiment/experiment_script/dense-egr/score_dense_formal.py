@@ -24,9 +24,10 @@ def main():
   assert x['variants']['dense-rerank5']['context_ids']==x['retrieval']['selected_ids']
   assert x['variants']['dcs']['context_ids'][:5]==['chunk-'+__import__('hashlib').md5(t.encode()).hexdigest() for t in r['native20'][:5]]
   assert len(x['variants']['dcs']['context_ids'])==len(x['variants']['native-matched']['context_ids'])
-  for c in x.get('model_calls',[]):
+  # Imported first-item calls are historical, not new calls in this formal invocation.
+  for c in ([] if x.get('reused_first_item') else x.get('model_calls',[])):
    if not c.get('cache_hit'):resources['new_qa_calls']+=1;resources['new_prompt_tokens']+=c['prompt_tokens'];resources['new_completion_tokens']+=c['completion_tokens']
-  for c in x.get('resource_calls',[]):resources[c['component']+'_calls']+=c.get('calls',1)
+  for c in ([] if x.get('reused_first_item') else x.get('resource_calls',[])):resources[c['component']+'_calls']+=c.get('calls',1)
   scores.append({'id':r['id'],'variants':variants,'source_sha256':sha(item(root,r['id']))})
  names=['dense-rerank5','dcs','native-matched'];result={'stage':a.stage,'n':len(scores),'requested':len(inp),'completed':len(scores),'failed':0,'duplicate':0,'gold_scope':'offline after generation','summary':{},'resources':dict(resources),'manifest_sha256':sha(root/'run-manifest.json')}
  for name in names:
