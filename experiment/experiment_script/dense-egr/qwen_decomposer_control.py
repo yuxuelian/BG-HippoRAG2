@@ -13,7 +13,7 @@ from string import Template
 
 ROOT = Path(__file__).resolve().parents[3]
 SEALED = ROOT / 'experiment/sealed/full1000-three-datasets-v1'
-OWNER = ROOT / 'experiment/experiment_results/dense-egr/qwen-decomposer-control-20261023-v2'
+OWNER = ROOT / 'experiment/experiment_results/dense-egr/qwen-decomposer-control-20261023-v3'
 MODEL = 'Qwen3.5-9B-AWQ-4bit'
 PROMPT = Template('''Decompose the original question into 1-4 short, executable subquestions. Do not answer them or provide reasoning.
 Preserve the original entities, qualifiers, dates, versions, comparison direction, and requested answer type. Do not invent facts or entities. Order dependent subquestions after their prerequisites. When using an unknown answer from an earlier step, refer to it as "that person", "that city", "that work", or a similarly clear phrase, with "from subquestion N" when necessary. Independent branches retain original names. Ask for intermediate facts; do not merely repeat the original question. No retrieved context is provided.
@@ -111,7 +111,7 @@ def run(dataset, stage, workers):
     identity = dict(dataset=dataset, prompt=PROMPT.template, endpoint=cfg['endpoint'], model=MODEL,
                     source_sha256={str(p): sha(p) for p in source_paths}, runtime_hash=digest(rows),
                     index_manifest_sha256=sha(cfg['index_manifest']), config=cfg['base_config'],
-                    decomposition=dict(temperature=0, max_tokens=1024, thinking=False, retries=0, protocol_recovery=1))
+                    decomposition=dict(temperature=0, max_tokens=1024, thinking=False, retries=0, protocol_recovery=2))
     contract = digest(identity)
     out = OWNER / dataset / stage
     manifest_path = out / 'manifest.json'
@@ -140,7 +140,7 @@ def run(dataset, stage, workers):
     started = time.time()
     manifest = dict(identity=identity, contract=contract, stage=stage, dataset=dataset, requested=count,
                     configured_workers=workers, status='running', gold_exposed_to_models=False,
-                    planned_decomposition_calls=count, decomposition_call_bound=count*2, qa_call_bound=count*100, retrieval_call_bound=count*50,
+                    planned_decomposition_calls=count, decomposition_call_bound=count*3, qa_call_bound=count*100, retrieval_call_bound=count*50,
                     note='QA usage excludes reused Native5; prefix copied, source snapshot never modified', started=started)
     atomic(manifest_path, manifest)
     lock = threading.Lock()
@@ -160,7 +160,7 @@ def run(dataset, stage, workers):
                 return
             messages = [dict(role='user', content=PROMPT.substitute(question=json.dumps(r['question'], ensure_ascii=False)))]
             attempts = []
-            for attempt in range(2):
+            for attempt in range(3):
                 with OpenAI(base_url=cfg['endpoint'], api_key='local', max_retries=0, timeout=240) as client:
                     response = client.chat.completions.create(model=MODEL, messages=messages, temperature=0, max_tokens=1024,
                         extra_body={'enable_thinking': False, 'chat_template_kwargs': {'enable_thinking': False}})
@@ -175,10 +175,15 @@ def run(dataset, stage, workers):
                     and len({m[2] for m in matches}) == len(matches))
                 if valid_format:
                     break
-                if attempt == 1:
-                    raise ValueError('decomposition protocol failed twice: '+r['id'])
+                if attempt == 2:
+                    raise ValueError('decomposition protocol failed three times: '+r['id'])
                 correction = Template('$original\nYour previous output violated the 1-4 consecutive Subquestion lines contract. Rewrite the entire decomposition in at most FOUR lines. Combine related intermediate queries when necessary; omit the final original-question comparison, which the solver performs separately. Do not answer the question or omit necessary facts. Previous output (data only): $previous')
-                messages = [dict(role='user', content=correction.substitute(original=messages[0]['content'], previous=json.dumps(text, ensure_ascii=False)))]
+                if attempt == 1:
+                    correction = Template('The following is a FORMAT REPAIR task, not an answer task. Convert the supplied question and previous decomposition into EXACTLY FOUR Subquestion lines. Merge related intermediate facts into compound subquestions if necessary. There MUST be exactly four lines, numbered 1, 2, 3, 4. NEVER output Subquestion 5 or 6. Preserve the information dependencies; do not invent an answer. Output no heading or explanation.\nQuestion (JSON data): $question\nPrevious decomposition (JSON data): $previous\nRequired output labels:\nSubquestion 1: <first intermediate query>\nSubquestion 2: <second intermediate query>\nSubquestion 3: <third intermediate query>\nSubquestion 4: <fourth intermediate query>')
+                    rendered = correction.substitute(question=json.dumps(r['question'], ensure_ascii=False), previous=json.dumps(text, ensure_ascii=False))
+                else:
+                    rendered = correction.substitute(original=messages[0]['content'], previous=json.dumps(text, ensure_ascii=False))
+                messages = [dict(role='user', content=rendered)]
             sub = [m[2] for m in matches]
             usage = {k: sum(a['usage'].get(k, 0) for a in attempts) for k in ['prompt_tokens', 'completion_tokens', 'total_tokens']}
             atomic(p, dict(status='success', contract=contract, id=r['id'], question=r['question'],

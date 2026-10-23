@@ -10,7 +10,7 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
-OWNER = ROOT / 'experiment/experiment_results/dense-egr/qwen-decomposer-control-20261023-v2'
+OWNER = ROOT / 'experiment/experiment_results/dense-egr/qwen-decomposer-control-20261023-v3'
 FIELD = 'qwen_decomposition_cache'
 
 
@@ -37,7 +37,7 @@ def enrich(rows, plans, manifest, stage):
             identity=manifest['identity']
             cache=dict(id=row['id'],question=row['question'],decomposed_questions=p['decomposed_questions'],
                 decomposition_metadata=dict(model=p['model'],endpoint=identity['endpoint'],
-                    prompt_version='qwen-question-only-plain-labels-v2',
+                    prompt_version='qwen-question-only-plain-labels-v3',
                     prompt_sha256=sha_bytes(identity['prompt'].encode()),
                     rendered_request_sha256=sha_bytes(json.dumps(p['request'],sort_keys=True,ensure_ascii=False).encode()),
                     source_plan_sha256=sha_bytes(path.read_bytes()),source_plan=str(path.resolve()),
@@ -52,8 +52,12 @@ def enrich(rows, plans, manifest, stage):
             if previous and previous!=cache:
                 # Stage/path may change from copied prefix; content must not silently differ.
                 assert previous['decomposed_questions']==cache['decomposed_questions']
-                assert previous['decomposition_metadata']['experiment_contract']==cache['decomposition_metadata']['experiment_contract']
-                assert previous['decomposition_metadata']['source_plan_sha256']==cache['decomposition_metadata']['source_plan_sha256']
+                if previous['decomposition_metadata']['experiment_contract']!=cache['decomposition_metadata']['experiment_contract']:
+                    migration=p.get('migrated_from',{})
+                    assert migration.get('sha256')==previous['decomposition_metadata']['source_plan_sha256']
+                    assert 'qwen-decomposer-control-20261023-v2' in migration.get('path','')
+                else:
+                    assert previous['decomposition_metadata']['source_plan_sha256']==cache['decomposition_metadata']['source_plan_sha256']
             new[FIELD]=cache
         assert {k:v for k,v in new.items() if k!=FIELD}=={k:v for k,v in row.items() if k!=FIELD}
         result.append(new)

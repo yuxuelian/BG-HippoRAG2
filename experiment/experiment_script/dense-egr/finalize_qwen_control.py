@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 ROOT=Path(__file__).resolve().parents[3]
-OWNER=ROOT/'experiment/experiment_results/dense-egr/qwen-decomposer-control-20261023-v2'
+OWNER=ROOT/'experiment/experiment_results/dense-egr/qwen-decomposer-control-20261023-v3'
 SEALED=ROOT/'experiment/sealed/full1000-three-datasets-v1'
 
 
