@@ -64,13 +64,23 @@ def run(ds,stage,workers):
  from hipporag.evidence import Passage,RetrievalExhausted,ContextBudgetExceeded
  from hipporag.utils.misc_utils import compute_mdhash_id
  from hipporag.thinking_config import component_generation_body
- inp=prepare(ds);n={'smoke-1':1,'smoke-100':100}[stage]; rows=inp[:n]
+ inp=prepare(ds);n={'smoke-1':1,'smoke-100':100,'full':1000}[stage]; rows=inp[:n]
  source=json.loads((SEALED/ds/'runs/egr/full/run-manifest.json').read_text())
  cfg={k:v for k,v in source.items()};target=SHARED/'02_indexs'/ds
  cfg['index_manifest']=str(target/'SEALED.json');cfg['index_root']=str(target/Path(source['index_root']).name)
  cfg['base_config']=dict(source['base_config']);cfg['base_config']['save_dir']=str(target)
  assert digest(cfg['index_manifest'])==cfg['index_manifest_sha256']
  out=OUTPUT/ds/stage; out.mkdir(parents=True,exist_ok=False)
+ if stage=='full':
+  import shutil
+  prefix=OUTPUT/ds/'smoke-100'; old=json.loads((prefix/'run-manifest.json').read_text())
+  assert old['status']=='complete' and old['completed']==100 and old['index_sha256']==cfg['index_manifest_sha256']
+  assert old['ids_sha256']==hashlib.sha256('\n'.join(r['id'] for r in inp[:100]).encode()).hexdigest()
+  (out/'items').mkdir()
+  for row in inp[:100]:
+   name=hashlib.sha256(row['id'].encode()).hexdigest()+'.json';src=prefix/'items'/name;dst=out/'items'/name
+   prior=json.loads(src.read_text());assert prior['id']==row['id'] and prior['status']=='success' and prior['reference_item_sha256']==row['original_item_sha256']
+   shutil.copy2(src,dst);assert digest(src)==digest(dst)
  contract={'schema':'original-query-fixed-snapshot-v1','dataset':ds,'stage':stage,'source':'sealed EGR full',
   'index_sha256':cfg['index_manifest_sha256'],'ids_sha256':hashlib.sha256('\n'.join(r['id'] for r in rows).encode()).hexdigest(),
   'workers':workers,'count':n,'gold_exposed_to_models':False,'retrieval':'frozen native top20 snapshot replay',
@@ -102,16 +112,17 @@ def run(ds,stage,workers):
    'reference_final_k':row['reference_final_k'],'events':events,'elapsed_seconds':time.monotonic()-start,
    'gold_exposed_to_models':False,'reference_item_sha256':row['original_item_sha256']})
  try:
-  with ThreadPoolExecutor(max_workers=workers) as pool:list(pool.map(one,rows))
+  pending=rows[100:] if stage=='full' else rows
+  with ThreadPoolExecutor(max_workers=workers) as pool:list(pool.map(one,pending))
   report=guard.report();assert not report['errors']
-  atomic(out/'run-manifest.json',{**contract,'status':'complete','completed':n,'qa_usage':report,'preflight':ev})
+  atomic(out/'run-manifest.json',{**contract,'status':'complete','completed':n,'qa_usage':report,'preflight':ev,'reused_count':100 if stage=='full' else 0})
  except BaseException as e:
   atomic(out/'run-manifest.json',{**contract,'status':'failed','error':repr(e),'qa_usage':guard.report()});raise
  finally:
   if hasattr(rag,'close'):rag.close()
 
 if __name__=='__main__':
- p=argparse.ArgumentParser();p.add_argument('--dataset',required=True,choices=['hotpotqa','two_wiki','musique']);p.add_argument('--stage',required=True,choices=['preflight','smoke-1','smoke-100']);p.add_argument('--workers',type=int,default=10);a=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--dataset',required=True,choices=['hotpotqa','two_wiki','musique']);p.add_argument('--stage',required=True,choices=['preflight','smoke-1','smoke-100','full']);p.add_argument('--workers',type=int,default=10);a=p.parse_args()
  if a.stage=='preflight':
   rows=prepare(a.dataset);print(json.dumps({'dataset':a.dataset,'count':len(rows),'routed':sum(x['routed'] for x in rows),'rounds':sum(x['rounds'] for x in rows),'max_context':max(len(x['docs']) for x in rows)}))
  else:run(a.dataset,a.stage,a.workers)
