@@ -18,6 +18,7 @@ PY = '/home/kaibo/miniconda3/envs/{}/bin/python'
 ROOT = 'experiment/experiment_results/aligned-main-v1'
 S2G_NAME = {'hotpotqa': 'hotpotqa', 'two_wiki': '2wiki', 'musique': 'musique'}
 ARMS = ['dense-egr', 'native-matched', 'proprag', 'sdrag', 's2g']
+ABLATION = ['native5', 'dense', 'egr']  # metered for the efficiency table; own K, no --k-from
 
 
 def complete(root):
@@ -28,7 +29,7 @@ def complete(root):
 def plan(ds, arm, stage):
     bg_root = BG / ROOT / ds / 'dense-egr' / stage
     env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1', OMP_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1')
-    if arm in ('dense-egr', 'native-matched'):
+    if arm in ('dense-egr', 'native-matched', *ABLATION):
         out = BG / ROOT / ds / arm / stage
         env.update(PYTHONPATH='src', LD_LIBRARY_PATH='/home/kaibo/miniconda3/envs/hippo-rag/lib:' + env.get('LD_LIBRARY_PATH', ''))
         cmd = [PY.format('hippo-rag'), 'experiment/experiment_script/aligned-main/run_hipporag_family.py', '--dataset', ds,
@@ -59,7 +60,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--stage', choices=['smoke-1', 'smoke-100'], required=True)
     ap.add_argument('--datasets', nargs='+', default=['hotpotqa', 'two_wiki', 'musique'])
-    ap.add_argument('--arms', nargs='+', default=ARMS, choices=ARMS)
+    ap.add_argument('--arms', nargs='+', default=ARMS, choices=ARMS + ABLATION)
     a = ap.parse_args()
     for ds in a.datasets:
         for arm in a.arms:
