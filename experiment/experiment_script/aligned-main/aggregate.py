@@ -111,12 +111,15 @@ def main():
                 f.append(f1(x.get('answer') or '', golds))
                 ev = {chunk_id(t['title'], t['text']) for t in g['gold_evidence']['evidence']}
                 c = contexts(m, x, s2g_corpus)
+                own = len(c)
+                if m in ABL:  # own K; coverage uses the BG budget as prefix, never padded
+                    c = c[:kq[i]]
                 if m in MAIN and len(c) != kq[i]:
                     violations.append({'dataset': ds, 'method': m, 'id': i, 'k': kq[i], 'got': len(c)})
                 r.append(len(set(c) & ev) / len(ev))
                 ar.append(float(ev <= set(c)))
-                ctx.append(len(c))
-                cost_rows.append({'dataset': ds, 'method': m, 'id': i, 'budget_k': kq[i], 'final_qa_contexts': len(c),
+                ctx.append(own)
+                cost_rows.append({'dataset': ds, 'method': m, 'id': i, 'budget_k': kq[i], 'final_qa_contexts': own,
                                   'cost': slim(x['cost'])})
             per[m] = (np.array(e), np.array(f))
             rows[m] = {'em': 100 * np.mean(e), 'f1': 100 * np.mean(f), 'r_match': 100 * np.mean(r),
