@@ -58,13 +58,17 @@ def plan(ds, arm, stage):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--stage', choices=['smoke-1', 'smoke-100'], required=True)
+    ap.add_argument('--stage', choices=['smoke-1', 'smoke-100', 'full'], required=True)
     ap.add_argument('--datasets', nargs='+', default=['hotpotqa', 'two_wiki', 'musique'])
     ap.add_argument('--arms', nargs='+', default=ARMS, choices=ARMS + ABLATION)
     a = ap.parse_args()
     for ds in a.datasets:
         for arm in a.arms:
             cwd, out, cmd, env = plan(ds, arm, a.stage)
+            if a.stage == 'full':  # approved: copy the audited smoke-100 prefix (hash-verified by the runner), run the suffix
+                prefix = out.parent / 'smoke-100'
+                assert complete(prefix), f'audited prefix missing: {prefix}'
+                cmd += ['--reuse-prefix', str(prefix)]
             if complete(out):
                 print(f'[skip] {ds}/{arm}/{a.stage} complete', flush=True)
                 continue
