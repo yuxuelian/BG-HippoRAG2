@@ -4,7 +4,8 @@ from pathlib import Path
 
 def identity(cfg):
  fields={k:cfg[k] for k in ('dataset','index_manifest_sha256','src_tree','model_identity','endpoint')}
- fields['retrieval_config']={k:v for k,v in cfg['base_config'].items() if k not in ('llm_cache_dir','egr_subqueries','dense_enabled','egr_enabled')}
+ fields['retrieval_config']={k:v for k,v in cfg['base_config'].items() if k in ('embedding_model_name','embedding_base_url','embedding_provider','linking_top_k','synonymy_edge_topk','synonymy_edge_sim_threshold','is_directed_graph','openie_mode')}
+ fields['cache_producer']='native-ppr-top20-v2'
  return hashlib.sha256(json.dumps(fields,sort_keys=True).encode()).hexdigest()
 
 def encode(sol,cfg,qid):

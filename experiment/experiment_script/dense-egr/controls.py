@@ -5,10 +5,23 @@ first genuine retrieval request, never fabricating a supported answer.
 from contextlib import contextmanager
 
 @contextmanager
-def egr_control(*,disable_gate=False,no_retrieval=False,bridge_top_k=3,budget_offset=2):
+def egr_control(*,disable_gate=False,no_retrieval=False,no_verifier=False,original_query=False,bridge_top_k=3,budget_offset=2):
  # Context is process-wide: one condition per process, never concurrent arms.
  import hipporag.egr_adapter as adapter
  original=adapter.EvidenceChainRepairRunner
+ run_chain=adapter.run_chain
+ verifier=adapter.verify_answer
+ if no_verifier:
+  adapter.verify_answer=lambda question, plans, result, judge, events: result
+ if original_query:
+  # Keep bridge rounds and passage budget; change only the retrieval query.
+  from contextvars import ContextVar
+  question=ContextVar('original_question')
+  def bind_question(rag,solution,selected):
+   token=question.set(solution.question)
+   try:return run_chain(rag,solution,selected)
+   finally:question.reset(token)
+  adapter.run_chain=bind_question
  gate=None
  if disable_gate:
   import hipporag.egr_gate as gates
@@ -36,9 +49,13 @@ def egr_control(*,disable_gate=False,no_retrieval=False,bridge_top_k=3,budget_of
       lines=[('Status: "unresolved"' if line.startswith('Status:') else 'Breakpoint: null' if line.startswith('Breakpoint:') else line) for line in lines]
       text='\n'.join(lines)
     return text,usage
-   super().__init__(bounded,retrieve,emit,retrieval_top_k=bridge_top_k,budget_offset=budget_offset)
+   def bridge(seed,k,round_number,existing):
+    return retrieve(question.get() if original_query else seed,k,round_number,existing)
+   super().__init__(bounded,bridge,emit,retrieval_top_k=bridge_top_k,budget_offset=budget_offset)
  adapter.EvidenceChainRepairRunner=Controlled
  try:yield
  finally:
   adapter.EvidenceChainRepairRunner=original
+  adapter.run_chain=run_chain
+  adapter.verify_answer=verifier
   if gate is not None:gates.decide=gate
